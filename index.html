@@ -1,0 +1,1892 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b2a5b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sorties">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Tableau des sorties</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Concept : un tableau des départs de gare. Chaque sortie non vue est un compteur à palettes, les types sont des pastilles de ligne. */
+:root{
+  --bg:#e9edf2; --surface:#ffffff; --ink:#0f1c2e; --muted:#586a82; --line:#cdd6e2;
+  --board:#0d2b57; --board-ink:#f2f6fb; --board-muted:#a9bbd6;
+  --flap:#081a35; --signal:#f6b400; --signal-ink:#2b2000; --seen:#0d2b57; --focus:#1a5fd0;
+  --anime:#c2255c; --serie:#0b7285; --scan:#c2410c; --badge-ink:#ffffff; --danger:#b42318;
+  --font-display:'Barlow Condensed','Arial Narrow','Helvetica Neue',Arial,sans-serif;
+  --font-body:'Barlow','Helvetica Neue',Arial,system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0a1424; --surface:#112038; --ink:#e7eef8; --muted:#93a5bd; --line:#223650;
+    --board:#06142b; --board-ink:#f2f6fb; --board-muted:#8ea3c2;
+    --flap:#030b18; --seen:#7fa6e6; --focus:#f6b400;
+    --anime:#f06595; --serie:#3bc9db; --scan:#ffa94d; --badge-ink:#0a1424; --danger:#ff8a80;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--font-body);padding-bottom:5rem}
+.wrap{max-width:980px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button{font:inherit}
+[hidden]{display:none!important}
+.btn,.tab,input,select,textarea,summary{font-family:var(--font-body)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+/* En-tête : le tableau */
+.board{background:var(--board);color:var(--board-ink);border-bottom:4px solid var(--signal)}
+.board .wrap{padding-top:calc(1rem + env(safe-area-inset-top,0px));padding-bottom:1.15rem}
+.board-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.3rem 1.2rem}
+h1{margin:0;font:700 clamp(1.9rem,6vw,2.9rem)/1 var(--font-display);text-transform:uppercase;letter-spacing:.04em}
+.clock{font:500 1.1rem var(--font-display);letter-spacing:.07em;text-transform:uppercase;color:var(--board-muted);font-variant-numeric:tabular-nums}
+.stats{display:flex;flex-wrap:wrap;gap:.9rem 2.4rem;margin-top:1.1rem}
+.stat{display:flex;align-items:center;gap:.65rem}
+.stat .lbl{font:600 .88rem/1.1 var(--font-display);letter-spacing:.1em;text-transform:uppercase;color:var(--board-muted);max-width:7.5rem}
+
+/* Compteur à palettes */
+.flap{display:inline-flex;gap:2px;font-family:var(--font-display);font-weight:700}
+.flap .d{position:relative;background:var(--flap);color:var(--signal);min-width:.72em;padding:.04em .13em;text-align:center;border-radius:3px;line-height:1.1;font-variant-numeric:tabular-nums}
+.flap .d::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(0,0,0,.65)}
+.flap.lg{font-size:2.5rem}.flap.md{font-size:2.1rem}.flap.sm{font-size:1.25rem}
+
+/* Barre d'outils */
+.bar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between;padding-top:.9rem}
+.tabs{display:flex;gap:.2rem;flex-wrap:wrap}
+.tab{font:600 1.1rem var(--font-display);letter-spacing:.06em;text-transform:uppercase;background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:.45rem .65rem;cursor:pointer}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--signal)}
+.tab .n{font-variant-numeric:tabular-nums;opacity:.75;margin-left:.2rem}
+.actions{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+.btn{font-weight:600;font-size:.95rem;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.45rem .8rem;cursor:pointer;line-height:1.2}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--signal);color:var(--signal-ink);border-color:var(--signal)}
+.btn.sm{padding:.3rem .6rem;font-size:.88rem}
+.btn[disabled]{opacity:.55;cursor:default}
+.rstat{color:var(--muted);font-size:.88rem;padding:.3rem 0 .2rem}
+.menu{position:relative}
+.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}
+.pop{position:absolute;right:0;top:calc(100% + 6px);z-index:5;width:min(300px,calc(100vw - 32px));background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.8rem;display:grid;gap:.6rem;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.pop p{margin:0;color:var(--muted);font-size:.86rem}
+
+.tools{display:flex;flex-wrap:wrap;gap:.5rem;padding:.5rem 0 .8rem;align-items:center}
+.tools input[type=search]{flex:1 1 200px;min-width:0}
+.tools select{width:auto}
+.tools label.inl{display:flex;align-items:center;gap:.5rem;font-size:.9rem;color:var(--muted)}
+input,select,textarea{font-size:1rem;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.5rem .6rem;width:100%}
+textarea{resize:vertical}
+
+.banner{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between;background:var(--surface);border:1px dashed var(--muted);border-radius:6px;padding:.6rem .8rem;margin:.6rem 0;font-size:.92rem}
+
+/* Cartes */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:.75rem;padding-top:.4rem}
+.card{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:.9rem;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.75rem}
+.cover{width:64px;height:92px;border-radius:3px;object-fit:cover;background:var(--line);display:grid;place-items:center;font:700 1.5rem var(--font-display);color:var(--muted);overflow:hidden}
+.main{min-width:0}
+.ttl{margin:0 0 .2rem;font:600 1.08rem/1.25 var(--font-body);overflow-wrap:anywhere}
+.badge{display:inline-block;font:700 .7rem/1 var(--font-display);letter-spacing:.1em;text-transform:uppercase;padding:.24rem .42rem .2rem;border-radius:3px;color:var(--badge-ink);margin-right:.45rem;vertical-align:.1em}
+.badge.anime{background:var(--anime)}.badge.serie{background:var(--serie)}.badge.scan{background:var(--scan)}
+.chip{display:inline-block;font-size:.78rem;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:.05rem .5rem;color:var(--muted);margin-left:.3rem;vertical-align:.1em}
+.meta{color:var(--muted);font-size:.9rem}
+.meta b{color:var(--ink);font-weight:600}
+.warn{color:var(--danger);font-size:.85rem;margin-top:.2rem}
+.track{height:6px;background:var(--line);border-radius:3px;position:relative;overflow:hidden;margin:.55rem 0}
+.track i{position:absolute;top:0;bottom:0;left:0;display:block}
+.track .rel{background:var(--signal)}.track .seen{background:var(--seen)}
+.acts{display:flex;flex-wrap:wrap;gap:.4rem}
+.fl{display:flex;flex-direction:column;align-items:flex-end;gap:.15rem;text-align:right}
+.fll{font:600 .8rem var(--font-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.ok{font:600 .9rem var(--font-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+
+/* Bientôt */
+.day{font:600 1.05rem var(--font-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:1.1rem 0 .4rem}
+.soon{display:grid;grid-template-columns:4.4rem minmax(0,1fr) auto;gap:.2rem .9rem;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.55rem .8rem;margin-bottom:.4rem}
+.soon .hm{font:700 1.5rem var(--font-display);font-variant-numeric:tabular-nums}
+.soon .nm{overflow-wrap:anywhere}
+.soon .rl{color:var(--muted);font-size:.9rem;text-align:right}
+
+.empty{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1.4rem;margin-top:1rem;max-width:640px}
+.empty h2{margin:0 0 .4rem;font:700 1.7rem var(--font-display);text-transform:uppercase;letter-spacing:.04em}
+.empty p{margin:.2rem 0 1rem;color:var(--muted)}
+
+/* Dialogues */
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0;width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+dialog::backdrop{background:rgba(3,10,22,.62)}
+.dlg{padding:1rem 1.1rem 1.1rem;display:grid;gap:.85rem}
+.dlg h2{margin:0;font:700 1.7rem var(--font-display);text-transform:uppercase;letter-spacing:.05em}
+.dlg label{display:grid;gap:.25rem;font-weight:600;font-size:.9rem}
+.dlg .hint{font-weight:400;color:var(--muted);font-size:.82rem}
+.end{justify-content:flex-end}
+.seg{display:flex;gap:.4rem;flex-wrap:wrap}
+.seg .btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.srow{display:flex;gap:.5rem}
+.results{display:grid;gap:.5rem}
+.res{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:.2rem .7rem;align-items:center;border:1px solid var(--line);border-radius:6px;padding:.5rem}
+.res .rc{width:44px;height:62px;border-radius:3px;object-fit:cover;background:var(--line)}
+.rtt{font-weight:600;overflow-wrap:anywhere}
+.src{font:600 .68rem var(--font-display);letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--line);border-radius:3px;padding:.05rem .3rem;color:var(--muted);margin-left:.3rem;vertical-align:.1em}
+.addf{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr auto;gap:.5rem;align-items:end;padding-top:.4rem}
+.addf label{font-weight:600;font-size:.85rem;display:grid;gap:.2rem}
+.note{color:var(--muted);font-size:.88rem}
+.toast{position:fixed;left:50%;bottom:calc(1.2rem + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.55rem .9rem;border-radius:6px;font-size:.92rem;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.toast.show{opacity:1}
+a.btn{text-decoration:none;display:inline-block}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;padding-top:.5rem}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.7rem .8rem;display:grid;gap:.35rem;justify-items:start}
+.kpi .lbl{font:600 .85rem/1.15 var(--font-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.9rem;margin-top:.75rem}
+.panel h2{margin:0 0 .7rem;font:700 1.25rem var(--font-display);text-transform:uppercase;letter-spacing:.06em}
+.wk-chart{display:flex;align-items:flex-end;gap:6px;height:170px;border-bottom:1px solid var(--muted)}
+.wk{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+.wk .tot{text-align:center;font:600 .85rem var(--font-display);color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:2px;min-height:1.1em}
+.wk .stk{display:flex;flex-direction:column-reverse}
+.wk .s{display:block}
+.wk .s.anime{background:var(--anime)}.wk .s.serie{background:var(--serie)}.wk .s.scan{background:var(--scan)}
+.wk-labels{display:flex;gap:6px;margin-top:.3rem}
+.wk-labels span{flex:1;min-width:0;text-align:center;font-size:.72rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:.3rem 1rem;margin-top:.7rem;font-size:.85rem;color:var(--muted)}
+.legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:2px;margin-right:.35rem;vertical-align:-.1em}
+.hist{display:grid;gap:.4rem}
+.hrow{display:grid;grid-template-columns:8rem minmax(0,1fr) auto;gap:.2rem .7rem;align-items:baseline;font-size:.92rem}
+.hrow .when{color:var(--muted);font-size:.85rem}
+.hrow .nm{overflow-wrap:anywhere}
+.hrow .pl{font:700 1.1rem var(--font-display);font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:.75rem}
+.swz{display:flex;flex-direction:column;align-items:center;gap:1rem;padding:.5rem 0 1rem}
+.swc{width:min(340px,100%);background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;touch-action:pan-y;user-select:none;cursor:grab;box-shadow:0 6px 20px rgba(0,0,0,.18);position:relative}
+.swc img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:var(--line);pointer-events:none}
+.swc .cap{padding:.7rem .9rem}
+.swc .cap b{display:block;font-size:1.05rem}
+.swc .cap span{font-size:.85rem;opacity:.7}
+.swc .stamp{position:absolute;top:1rem;padding:.2rem .6rem;border:3px solid;border-radius:6px;font-weight:800;letter-spacing:.08em;opacity:0;transform:rotate(-8deg)}
+.swc .stamp.y{left:1rem;color:#2e9e5b}.swc .stamp.n{right:1rem;color:#d24b4b;transform:rotate(8deg)}
+.swf{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;align-items:center}
+.swf select{width:auto}
+.swc .cap .gn{display:block;font-size:.8rem;opacity:.6;margin-top:.15rem}
+.dcard .why{font-style:italic}
+.swb{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center}
+.swb .btn{min-width:6.5rem}
+.scard{display:grid;grid-template-columns:64px minmax(0,1fr);gap:.2rem .85rem;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.7rem}
+.scard .acts{margin-top:.5rem}
+.more{display:flex;justify-content:center;padding:1rem 0}
+.sec h2{margin:1.3rem 0 .25rem;font:700 1.3rem var(--font-display);text-transform:uppercase;letter-spacing:.06em}
+.sec .n{font-variant-numeric:tabular-nums;color:var(--muted);margin-left:.2rem}
+.sec>.note{margin:0 0 .3rem}
+.sec.new{border-top:2px dashed var(--line);margin-top:1.6rem}
+.sec.new h2{color:var(--muted)}
+.soon.watch{border-color:var(--ink)}
+.soon.new{background:transparent;border-style:dashed}
+.soon .act{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:.4rem}
+.soon .meta{font-size:.88rem}
+.tag{display:inline-block;font:700 .7rem/1 var(--font-display);letter-spacing:.1em;text-transform:uppercase;padding:.24rem .42rem .2rem;border-radius:3px;margin-right:.45rem;vertical-align:.1em}
+.tag.watch{background:var(--signal);color:var(--signal-ink)}
+.tag.plan{border:1px solid var(--ink);color:var(--ink)}
+.tag.new{border:1px dashed var(--muted);color:var(--muted)}
+.grp{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}
+.tools label.chk{display:flex;align-items:center;gap:.4rem;font-size:.9rem;color:var(--muted)}
+.tools label.chk input{width:auto}
+.tools label.chk{display:flex;align-items:center;gap:.4rem;font-size:.9rem;color:var(--muted)}
+.tools label.chk input{width:auto}
+.tools .grp{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}
+.soon .rl .acts{justify-content:flex-end;margin-top:.3rem}
+.dlg label.chk{display:flex;align-items:center;gap:.5rem;font-weight:500}
+.dlg label.chk input{width:auto}
+.dlg hr{border:0;border-top:1px solid var(--line);margin:.1rem 0;width:100%}
+#impOut p{margin:.2rem 0}
+@media (max-width:520px){
+  .hrow{grid-template-columns:5.8rem minmax(0,1fr) auto}
+  .card{grid-template-columns:56px minmax(0,1fr);gap:.6rem .75rem}
+  .cover{width:56px;height:80px}
+  .fl{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;gap:.5rem}
+  .addf{grid-template-columns:1fr}
+  .soon{grid-template-columns:3.6rem minmax(0,1fr)}
+  .soon .rl{grid-column:2;text-align:left}
+  .soon .rl .acts{justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="board">
+  <div class="wrap">
+    <div class="board-top">
+      <h1>Tableau des sorties</h1>
+      <div class="clock" id="clock"></div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="bar">
+    <div class="tabs" role="tablist" aria-label="Vues">
+      <button class="tab" role="tab" data-act="tab" data-tab="behind" aria-selected="true">À rattraper<span class="n" id="cBehind"></span></button>
+      <button class="tab" role="tab" data-act="tab" data-tab="soon" aria-selected="false">Bientôt<span class="n" id="cSoon"></span></button>
+      <button class="tab" role="tab" data-act="tab" data-tab="season" aria-selected="false">Saison</button>
+      <button class="tab" role="tab" data-act="tab" data-tab="lib" aria-selected="false">Bibliothèque<span class="n" id="cLib"></span></button>
+      <button class="tab" role="tab" data-act="tab" data-tab="discover" aria-selected="false">Découvrir</button>
+      <button class="tab" role="tab" data-act="tab" data-tab="swipe" aria-selected="false">Swipe</button>
+      <button class="tab" role="tab" data-act="tab" data-tab="stats" aria-selected="false">Stats</button>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-act="add">+ Ajouter</button>
+      <button class="btn" id="btnRefresh" data-act="refresh">Actualiser</button>
+      <button class="btn" data-act="settings">Réglages</button>
+      <details class="menu" id="menu">
+        <summary class="btn">Sauvegarde</summary>
+        <div class="pop">
+          <p>Tes données restent dans ce navigateur. Exporte un fichier de temps en temps, et importe-le pour retrouver ta liste ailleurs.</p>
+          <button class="btn" data-act="export">Exporter (JSON)</button>
+          <button class="btn" data-act="copy-list">Copier ma liste (synchro MAL via Claude)</button>
+          <button class="btn" data-act="export-mal">Exporter vers MyAnimeList (XML)</button>
+          <button class="btn" data-act="import-list">Importer ma liste AniList / MAL</button>
+          <button class="btn" data-act="import">Restaurer une sauvegarde (JSON)</button>
+          <input type="file" id="file" accept="application/json,.json" hidden>
+        </div>
+      </details>
+    </div>
+  </div>
+  <div class="rstat" id="rstat"></div>
+  <div id="banner"></div>
+
+  <div class="tools" id="toolsBehind" hidden>
+    <label class="inl" for="sortSel">Trier par
+      <select id="sortSel">
+        <option value="backlog">Plus de retard</option>
+        <option value="old">Regardé il y a longtemps</option>
+        <option value="title">Titre</option>
+      </select>
+    </label>
+  </div>
+  <div class="tools" id="toolsSoon" hidden>
+    <div class="seg" role="group" aria-label="Affichage des sorties">
+      <button class="btn sm" type="button" data-soon="all" aria-pressed="true">Tout</button>
+      <button class="btn sm" type="button" data-soon="mine" aria-pressed="false">Mes titres</button>
+      <button class="btn sm" type="button" data-soon="new" aria-pressed="false">Nouveautés</button>
+    </div>
+    <div class="grp" id="soonOpts">
+      <label class="chk"><input type="checkbox" id="soonAnime" checked> Animés</label>
+      <label class="chk" hidden><input type="checkbox" id="soonSerie"> Séries</label>
+      <label class="chk"><input type="checkbox" id="soonPop" checked> Populaires seulement</label>
+    </div>
+  </div>
+  <div class="tools" id="toolsSeason" hidden>
+    <select id="seasonSel" aria-label="Saison"></select>
+    <select id="fmtSel" aria-label="Format">
+      <option value="tv">TV et web</option><option value="all">Tous les formats</option>
+    </select>
+    <input id="seasonQ" type="search" placeholder="Filtrer cette saison" aria-label="Filtrer cette saison">
+  </div>
+  <div class="tools" id="toolsLib" hidden>
+    <input id="qInp" type="search" placeholder="Rechercher dans ma liste" aria-label="Rechercher dans ma liste">
+    <select id="typeSel" aria-label="Type">
+      <option value="all">Tous les types</option><option value="anime">Animés</option>
+    </select>
+    <select id="stSel" aria-label="Statut">
+      <option value="all">Tous les statuts</option><option value="watching">En cours</option><option value="plan">À voir</option><option value="paused">En pause</option><option value="done">Terminé</option><option value="dropped">Abandonné</option>
+    </select>
+  </div>
+
+  <div id="view" role="tabpanel"></div>
+</main>
+
+<dialog id="addDlg">
+  <div class="dlg">
+    <h2>Ajouter un titre</h2>
+    <div class="seg" role="group" aria-label="Type de titre" hidden>
+      <button class="btn" type="button" data-seg="anime" aria-pressed="true">Animé</button>
+    </div>
+    <form id="sForm" class="srow">
+      <input id="sInp" type="search" placeholder="Titre à chercher" autocomplete="off" aria-label="Titre à chercher">
+      <button class="btn primary" type="submit">Chercher</button>
+    </form>
+    <div id="sRes" class="results" aria-live="polite"></div>
+    <div class="acts end"><button class="btn" type="button" data-act="close-add">Fermer</button></div>
+  </div>
+</dialog>
+
+<dialog id="editDlg">
+  <form class="dlg" id="eForm">
+    <h2>Modifier</h2>
+    <label>Titre<input id="eTitle" required></label>
+    <label>Statut
+      <select id="eStatus">
+        <option value="watching">En cours</option><option value="plan">À voir</option><option value="paused">En pause</option><option value="done">Terminé</option><option value="dropped">Abandonné</option>
+      </select>
+    </label>
+    <label>Où j’en suis<input id="eProg" inputmode="decimal" autocomplete="off"><span class="hint">Numéro du dernier épisode vu.</span></label>
+    <label>Dernier sorti, si le site ne le connaît pas<input id="eLatest" type="number" step="any" min="0" inputmode="decimal"><span class="hint">Laisse vide pour utiliser uniquement les données récupérées.</span></label>
+    <label>Lien « Regarder » ou « Lire » de ce titre (optionnel)<input id="eUrl" autocomplete="off" placeholder="https://mon-site.fr/{slug}/episode-{n}"><span class="hint">Remplace le lien par défaut des réglages. Variables : {titre}, {slug}, {n}, {s}, {e}.</span></label>
+    <label>Note<textarea id="eNote" rows="2"></textarea></label>
+    <div class="note" id="eInfo"></div>
+    <div class="acts">
+      <button class="btn primary" type="submit">Enregistrer</button>
+      <button class="btn" type="button" data-act="close-edit">Annuler</button>
+      <button class="btn" type="button" data-act="delete" style="margin-left:auto;color:var(--danger)">Supprimer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="impDlg">
+  <div class="dlg">
+    <h2>Importer ma liste</h2>
+    <div class="seg" role="group" aria-label="Ce qu’il faut importer">
+      <label class="chk"><input type="checkbox" id="impAnime" checked> Animés</label>
+      <input type="checkbox" id="impScan" hidden>
+      <label class="chk"><input type="checkbox" id="impAll"> Aussi les terminés et abandonnés</label>
+    </div>
+    <form id="impForm" class="dlg" style="padding:0">
+      <label>Pseudo AniList<input id="impUser" autocomplete="off" placeholder="ton pseudo"><span class="hint">Ta liste doit être publique. La progression de chaque titre est reprise.</span></label>
+      <div class="acts"><button class="btn primary" type="submit">Importer depuis AniList</button></div>
+    </form>
+    <hr>
+    <label>Ou un export MyAnimeList (.xml ou .xml.gz)<input id="impMal" type="file" accept=".xml,.gz,application/xml,text/xml,application/gzip"><span class="hint">Sur MyAnimeList : Profil, puis Export. Les titres sont retrouvés sur AniList pour suivre leurs sorties.</span></label>
+    <div id="impOut" aria-live="polite"></div>
+    <div class="acts end"><button class="btn" type="button" data-act="close-imp">Fermer</button></div>
+  </div>
+</dialog>
+
+<dialog id="setDlg">
+  <form class="dlg" id="setForm">
+    <h2>Réglages</h2>
+    <label hidden>Langues des scans (MangaDex)<input id="langs" value="fr,en" autocomplete="off"><span class="hint">Codes séparés par des virgules : fr, en, es…</span></label>
+    <label>Lien « Regarder » des animés<input id="lnkAnime" autocomplete="off"></label>
+    <label hidden>Lien « Regarder » des séries<input id="lnkSerie" autocomplete="off"></label>
+    <label hidden>Lien « Lire » des scans<input id="lnkScan" autocomplete="off"></label>
+    <h3>Synchronisation en ligne (GitHub)</h3>
+    <label>Jeton GitHub (scope « gist »)<input id="ghTok" type="password" autocomplete="off" placeholder="ghp_… ou github_pat_…"><span class="hint" id="ghStat"></span></label>
+    <p class="note">Ta liste est copiée dans un Gist privé de ton compte. Colle le même jeton dans chaque navigateur : la liste se retrouve partout. Le jeton reste dans ce navigateur et n’est pas inclus dans les exports.</p>
+    <div class="acts"><button class="btn" type="button" data-act="sync-now">Synchroniser maintenant</button></div>
+    <p class="note">Mets l’adresse de ton site habituel. Variables : {titre} (nom du titre), {slug} (nom sans accents ni espaces, ex. one-piece), {n} (prochain épisode à voir), {id} (identifiant sur la source). Vide : pas de bouton. Un lien propre à un titre se règle dans « Modifier ».</p>
+    <div class="acts">
+      <button class="btn primary" type="submit">Enregistrer</button>
+      <button class="btn" type="button" data-act="close-settings">Annuler</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+'use strict';
+
+const LS = 'tableau-sorties-v1';
+const FAR = 4102444800000;           // « date inconnue » : an 2100
+const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
+const SCANS_ON = false;
+const SERIES_ON = false;   // séries désactivées pour l'instant (gardées à part dans la sauvegarde)
+const TYPES = { anime: 'Animé', serie: 'Série', scan: 'Scan' };
+const MINUTES = { anime: 24, serie: 45, scan: 6 };   // durée estimée par épisode ou chapitre
+const DEF_LINKS = {
+  anime: 'https://www.justwatch.com/fr/recherche?q={titre}',
+  serie: 'https://www.justwatch.com/fr/recherche?q={titre}',
+  scan: 'https://mangadex.org/search?q={titre}'
+};
+const STATUS = { watching: 'En cours', plan: 'À voir', paused: 'En pause', done: 'Terminé', dropped: 'Abandonné' };
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pad = n => String(n).padStart(2, '0');
+const fmtN = n => Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const initials = t => (String(t).replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+
+const fmtDay = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const fmtShort = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtHM = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+function rel(ts, now) {
+  const d = ts - now, a = Math.abs(d);
+  const t = a < HOUR ? Math.max(1, Math.round(a / MIN)) + ' min' : a < DAY ? Math.round(a / HOUR) + ' h' : Math.round(a / DAY) + ' j';
+  return d >= 0 ? 'dans ' + t : 'il y a ' + t;
+}
+
+/* ---------- Données ---------- */
+const blank = () => ({ items: [], lastRefresh: 0, langs: 'fr,en', links: Object.assign({}, DEF_LINKS), log: [], skipped: [] });
+function fix(s) {
+  s.links = Object.assign({}, DEF_LINKS, s.links);
+  if (!Array.isArray(s.log)) s.log = [];
+  if (!Array.isArray(s.skipped)) s.skipped = [];
+  // Scans mis de côté (fonction désactivée pour l'instant) : gardés à part, pas supprimés
+  if (!Array.isArray(s.scansOff)) s.scansOff = [];
+  if (!SCANS_ON && s.items.some(i => i.type === 'scan')) { s.scansOff.push(...s.items.filter(i => i.type === 'scan')); s.items = s.items.filter(i => i.type !== 'scan'); }
+  if (!Array.isArray(s.seriesOff)) s.seriesOff = [];
+  if (!SERIES_ON && s.items.some(i => i.type === 'serie')) { s.seriesOff.push(...s.items.filter(i => i.type === 'serie')); s.items = s.items.filter(i => i.type !== 'serie'); }
+  return s;
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS));
+    if (s && Array.isArray(s.items)) return fix(Object.assign(blank(), s));
+  } catch (e) {}
+  return blank();
+}
+let state = load();
+const SYNC_LS = 'tableau-sync-v1', SYNC_FILE = 'tableau-sorties.json', SYNC_DESC = 'tableau-des-sorties-data';
+const SYNC = (() => { try { return Object.assign({ token: '', gistId: '', last: 0, at: 0 }, JSON.parse(localStorage.getItem(SYNC_LS)) || {}); } catch (e) { return { token: '', gistId: '', last: 0, at: 0 }; } })();
+function saveSync() { try { localStorage.setItem(SYNC_LS, JSON.stringify(SYNC)); } catch (e) {} }
+function save() {
+  state.savedAt = Date.now();
+  try { if (typeof syncSoon === 'function') syncSoon(); } catch (e) {}
+  try { localStorage.setItem(LS, JSON.stringify(state)); }
+  catch (e) { toast('Sauvegarde locale impossible : pense à exporter ta liste.'); }
+}
+const ui = { tab: 'behind', sort: 'backlog', fType: 'all', fStatus: 'all', q: '', refreshing: false,
+  sAnime: true, sSerie: SERIES_ON, sPop: true };
+const find = id => state.items.find(i => i.id === id);
+
+/* ---------- Calculs ---------- */
+function latestOf(it, now = Date.now()) {
+  let api = it.latest;
+  if (it.provider === 'tvmaze' && it.eps) api = it.eps.reduce((c, e) => c + (e[2] <= now ? 1 : 0), 0);
+  else if (it.nextAt && it.nextAt <= now && it.nextNum != null) api = it.nextNum;
+  const vals = [api, it.latestManual].filter(v => v != null && !isNaN(v));
+  return vals.length ? Math.max(...vals) : null;
+}
+function backlogOf(it, now = Date.now()) {
+  const l = latestOf(it, now);
+  return l == null ? 0 : Math.max(0, Math.ceil(l - it.progress - 1e-9));
+}
+function labelAt(it, p) {
+  if (!p) return '—';
+  if (it.provider === 'tvmaze' && it.eps && it.eps[Math.ceil(p) - 1]) {
+    const e = it.eps[Math.ceil(p) - 1];
+    return `S${e[0]}E${pad(e[1])}`;
+  }
+  return (it.type === 'scan' ? 'Ch. ' : 'Ép. ') + fmtN(p);
+}
+function nextOf(it, now = Date.now()) {
+  if (it.provider === 'tvmaze' && it.eps) {
+    const e = it.eps.find(e => e[2] > now && e[2] < FAR);
+    return e ? { at: e[2], label: `S${e[0]}E${pad(e[1])}` } : null;
+  }
+  if (it.nextAt && it.nextAt > now) return { at: it.nextAt, label: (it.type === 'scan' ? 'Ch. ' : 'Ép. ') + it.nextNum };
+  return null;
+}
+function parseProgress(it, txt) {
+  txt = String(txt ?? '').trim().replace(',', '.');
+  if (txt === '') return 0;
+  const m = txt.match(/^s?(\d+)\s*[ex]\s*(\d+)$/i);
+  if (m) {
+    if (!it.eps) return null;
+    const i = it.eps.findIndex(e => e[0] === +m[1] && e[1] === +m[2]);
+    return i >= 0 ? i + 1 : null;
+  }
+  const v = parseFloat(txt);
+  return isNaN(v) || v < 0 ? null : v;
+}
+function progToInput(it) {
+  return it.provider === 'tvmaze' && it.eps && it.progress > 0 && it.eps[Math.ceil(it.progress) - 1]
+    ? labelAt(it, it.progress) : fmtN(it.progress);
+}
+
+/* Liens « Regarder / Lire » */
+const slug = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function nextTarget(it) {
+  const k = Math.floor(it.progress);
+  if (it.provider === 'tvmaze' && it.eps && it.eps[k]) return { n: k + 1, s: it.eps[k][0], e: it.eps[k][1] };
+  return { n: k + 1, s: 1, e: k + 1 };
+}
+function linkFor(it) {
+  const tpl = it.url || (it.provider === 'mangadex' ? 'https://mangadex.org/title/{id}' : state.links[it.type]);
+  if (!tpl) return null;
+  const t = nextTarget(it);
+  const vals = { titre: encodeURIComponent(it.title), slug: slug(it.title), n: t.n, s: t.s, e: t.e, id: encodeURIComponent(it.pid || '') };
+  const href = tpl.replace(/\{(titre|slug|n|s|e|id)\}/g, (m, k) => vals[k]);
+  return /^https?:\/\//i.test(href) ? href : null;
+}
+
+/* Historique */
+function setDone(it) { it.status = 'done'; it.doneAt = Date.now(); }
+function logSeen(it, n) {
+  if (n <= 0) return;
+  state.log.push({ t: Date.now(), id: it.id, ti: it.title, ty: it.type, n, lb: labelAt(it, it.progress) });
+  if (state.log.length > 5000) state.log.splice(0, state.log.length - 5000);
+}
+function unlog(id) {
+  for (let i = state.log.length - 1; i >= 0; i--) {
+    if (state.log[i].id === id) { state.log[i].n -= 1; if (state.log[i].n <= 0) state.log.splice(i, 1); return; }
+  }
+}
+
+/* ---------- Réseau ---------- */
+async function getJson(url, opts, retry = 1) {
+  let r;
+  try { r = await fetch(url, opts); }
+  catch (e) { throw new Error('service injoignable (réseau ou blocage du navigateur)'); }
+  if (r.status === 429 && retry > 0) {
+    await sleep((+(r.headers.get('retry-after')) || 2) * 1000);
+    return getJson(url, opts, retry - 1);
+  }
+  if (!r.ok) {
+    let msg = 'erreur ' + r.status;
+    try { const j = await r.json(); if (j && j.errors && j.errors[0] && j.errors[0].message) msg = j.errors[0].message; } catch (e) {}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+async function anilist(query, variables) {
+  const j = await getJson('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ query, variables })
+  });
+  if (j.errors) throw new Error(j.errors[0].message || 'erreur AniList');
+  return j.data;
+}
+const ALF = { FINISHED: 'Terminé', RELEASING: 'En cours', NOT_YET_RELEASED: 'À venir', CANCELLED: 'Annulé', HIATUS: 'En pause' };
+const ALFMT = { TV: 'TV', TV_SHORT: 'TV court', MOVIE: 'Film', OVA: 'OVA', ONA: 'ONA', SPECIAL: 'Spécial', MUSIC: 'Clip', MANGA: 'Manga', ONE_SHOT: 'One-shot', NOVEL: 'Roman' };
+
+async function searchAnilist(q, mediaType) {
+  const d = await anilist(`query($q:String,$t:MediaType){Page(perPage:8){media(search:$q,type:$t,sort:SEARCH_MATCH){id title{romaji english} coverImage{medium} format status episodes chapters startDate{year}}}}`, { q, t: mediaType });
+  return d.Page.media.map(m => ({
+    provider: 'anilist', pid: String(m.id), type: mediaType === 'ANIME' ? 'anime' : 'scan',
+    title: m.title.english || m.title.romaji, alt: m.title.english && m.title.romaji !== m.title.english ? m.title.romaji : '',
+    cover: m.coverImage && m.coverImage.medium || null, year: m.startDate && m.startDate.year || '',
+    meta: [ALFMT[m.format] || m.format, ALF[m.status], m.episodes ? m.episodes + ' ép.' : m.chapters ? m.chapters + ' ch.' : null].filter(Boolean).join(' · '),
+    ended: m.status === 'FINISHED', src: 'AniList'
+  }));
+}
+async function searchTv(q) {
+  const j = await getJson('https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(q));
+  return j.slice(0, 8).map(({ show: s }) => ({
+    provider: 'tvmaze', pid: String(s.id), type: 'serie', title: s.name, alt: '',
+    cover: (s.image && s.image.medium || '').replace('http://', 'https://') || null, year: (s.premiered || '').slice(0, 4),
+    meta: [s.language, (s.network && s.network.name) || (s.webChannel && s.webChannel.name), s.status === 'Ended' ? 'Terminée' : s.status === 'Running' ? 'En cours' : s.status].filter(Boolean).join(' · '),
+    ended: s.status === 'Ended', src: 'TVmaze'
+  }));
+}
+async function searchMd(q) {
+  const p = new URLSearchParams({ title: q, limit: '8', 'order[relevance]': 'desc' });
+  p.append('includes[]', 'cover_art');
+  ['safe', 'suggestive', 'erotica'].forEach(c => p.append('contentRating[]', c));
+  const j = await getJson('https://api.mangadex.org/manga?' + p);
+  const MDS = { ongoing: 'En cours', completed: 'Terminé', hiatus: 'En pause', cancelled: 'Annulé' };
+  const ORIG = { ko: 'Manhwa', zh: 'Manhua', ja: 'Manga' };
+  return (j.data || []).map(m => {
+    const a = m.attributes, cr = (m.relationships || []).find(r => r.type === 'cover_art');
+    const file = cr && cr.attributes && cr.attributes.fileName;
+    return {
+      provider: 'mangadex', pid: m.id, type: 'scan', title: a.title.en || Object.values(a.title)[0] || 'Sans titre', alt: '',
+      names: [...Object.values(a.title), ...(a.altTitles || []).flatMap(o => Object.values(o))],
+      cover: file ? `https://uploads.mangadex.org/covers/${m.id}/${file}.256.jpg` : null, year: a.year || '',
+      meta: [MDS[a.status] || a.status, ORIG[a.originalLanguage]].filter(Boolean).join(' · '),
+      ended: a.status === 'completed', src: 'MangaDex'
+    };
+  });
+}
+
+/* ---------- Actualisation des sorties ---------- */
+function applyAnilist(it, m) {
+  it.ended = m.status === 'FINISHED';
+  if (it.type === 'anime') {
+    it.total = m.episodes ?? null;
+    if (m.nextAiringEpisode) {
+      it.latest = m.nextAiringEpisode.episode - 1;
+      it.nextAt = m.nextAiringEpisode.airingAt * 1000;
+      it.nextNum = m.nextAiringEpisode.episode;
+    } else {
+      it.nextAt = null; it.nextNum = null;
+      if (m.status === 'FINISHED') it.latest = m.episodes ?? null;
+      else if (m.status === 'NOT_YET_RELEASED') it.latest = 0;
+    }
+  } else {
+    it.total = m.chapters ?? null;
+    it.latest = m.chapters ?? (m.status === 'NOT_YET_RELEASED' ? 0 : it.latest);
+  }
+}
+async function doAnilist(list, tickR) {
+  for (let k = 0; k < list.length; k += 40) {
+    const chunk = list.slice(k, k + 40);
+    try {
+      const d = await anilist(`query($ids:[Int]){Page(perPage:50){media(id_in:$ids){id status episodes chapters nextAiringEpisode{episode airingAt}}}}`, { ids: chunk.map(i => +i.pid) });
+      const map = new Map(d.Page.media.map(m => [String(m.id), m]));
+      chunk.forEach(it => {
+        const m = map.get(String(it.pid));
+        if (m) { applyAnilist(it, m); it.error = null; } else it.error = 'titre introuvable sur AniList';
+        it.checkedAt = Date.now(); tickR();
+      });
+    } catch (e) {
+      chunk.forEach(it => { it.error = e.message; it.checkedAt = Date.now(); tickR(); });
+    }
+  }
+}
+async function doTv(it) {
+  const j = await getJson(`https://api.tvmaze.com/shows/${it.pid}?embed=episodes`);
+  it.eps = ((j._embedded && j._embedded.episodes) || [])
+    .filter(e => e.type === 'regular' && e.number != null)
+    .sort((a, b) => a.season - b.season || a.number - b.number)
+    .map(e => [e.season, e.number, e.airstamp ? Date.parse(e.airstamp) : e.airdate ? Date.parse(e.airdate + 'T12:00:00') : FAR]);
+  it.ended = j.status === 'Ended';
+  if (!it.cover && j.image && j.image.medium) it.cover = j.image.medium.replace('http://', 'https://');
+}
+async function doMd(it) {
+  const langs = state.langs.split(',').map(s => s.trim()).filter(Boolean);
+  const p = new URLSearchParams();
+  langs.forEach(l => p.append('translatedLanguage[]', l));
+  p.set('order[chapter]', 'desc'); p.set('limit', '1');
+  ['safe', 'suggestive', 'erotica', 'pornographic'].forEach(c => p.append('contentRating[]', c));
+  const j = await getJson(`https://api.mangadex.org/manga/${it.pid}/feed?` + p);
+  const ch = j.data && j.data[0];
+  if (!ch) throw new Error('aucun chapitre trouvé en ' + (langs.join('/') || 'ces langues'));
+  const n = parseFloat(ch.attributes.chapter);
+  if (!isNaN(n)) it.latest = n;
+  it.lastAt = Date.parse(ch.attributes.publishAt) || null;
+  await sleep(250);
+}
+async function pool(list, n, fn, tickR) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (i < list.length) {
+      const it = list[i++];
+      try { await fn(it); it.error = null; } catch (e) { it.error = e.message || 'erreur'; }
+      it.checkedAt = Date.now(); tickR();
+    }
+  }));
+}
+async function refreshItems(list) {
+  list = list.filter(i => i.provider !== 'manual');
+  if (!list.length) return;
+  let done = 0;
+  const btn = $('#btnRefresh');
+  const tickR = () => { done++; btn.textContent = `Actualisation ${done}/${list.length}…`; };
+  ui.refreshing = true; btn.disabled = true; btn.textContent = `Actualisation 0/${list.length}…`;
+  try {
+    await Promise.all([
+      doAnilist(list.filter(i => i.provider === 'anilist'), tickR),
+      pool(list.filter(i => i.provider === 'tvmaze'), 3, doTv, tickR),
+      pool(list.filter(i => i.provider === 'mangadex'), 2, doMd, tickR)
+    ]);
+    state.lastRefresh = Date.now();
+  } finally {
+    ui.refreshing = false; btn.disabled = false; btn.textContent = 'Actualiser';
+    save(); render();
+  }
+}
+const isLive = i => i.status !== 'done' && i.status !== 'dropped';
+function refreshAll() { return refreshItems(state.items.filter(isLive)); }
+function refreshStale() {
+  const now = Date.now();
+  return refreshItems(state.items.filter(i => isLive(i) && now - (i.checkedAt || 0) > 2 * HOUR && !(i.ended && i.checkedAt)));
+}
+
+/* ---------- Rendu ---------- */
+function flap(n, size) {
+  return `<span class="flap ${size}" aria-label="${esc(n)}">` + String(n).split('').map(d => `<span class="d" aria-hidden="true">${esc(d)}</span>`).join('') + '</span>';
+}
+function stat(label, n) { return `<div class="stat">${flap(n, 'lg')}<span class="lbl">${label}</span></div>`; }
+
+function card(it, now) {
+  const latest = latestOf(it, now), bl = backlogOf(it, now), nxt = nextOf(it, now);
+  const den = Math.max(it.total || 0, latest || 0, it.progress) || 1;
+  const relW = latest != null ? Math.min(100, latest / den * 100) : 0;
+  const seenW = Math.min(100, it.progress / den * 100);
+  const cover = it.cover
+    ? `<img class="cover" src="${esc(it.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+    : `<div class="cover" aria-hidden="true">${esc(initials(it.title))}</div>`;
+  let lines = `<div class="meta">Vu <b>${esc(labelAt(it, it.progress))}</b> · Sorti <b>${latest != null ? esc(labelAt(it, latest)) : '?'}</b></div>`;
+  if (nxt) lines += `<div class="meta">Prochain <b>${esc(nxt.label)}</b> · ${rel(nxt.at, now)} (${esc(fmtShort.format(nxt.at))}, ${esc(fmtHM.format(nxt.at))})</div>`;
+  else if (it.lastAt) lines += `<div class="meta">Dernier chapitre ${rel(it.lastAt, now)}</div>`;
+  if (it.error) lines += `<div class="warn">Sorties non récupérées : ${esc(it.error)}. Tu peux renseigner le dernier sorti dans « Modifier ».</div>`;
+  else if (latest == null && isLive(it)) lines += `<div class="warn">Dernier sorti inconnu : renseigne-le dans « Modifier ».</div>`;
+  const chip = it.status !== 'watching' ? `<span class="chip">${STATUS[it.status]}</span>` : '';
+  const demo = it.demo ? '<span class="chip">exemple</span>' : '';
+  const href = linkFor(it);
+  let fl = '';
+  if (it.status === 'watching') {
+    if (bl > 0) fl = `${flap(bl, 'md')}<span class="fll">à voir</span>`;
+    else if (latest != null) fl = '<span class="ok">À jour</span>';
+  }
+  return `<article class="card" data-id="${esc(it.id)}">
+    ${cover}
+    <div class="main">
+      <h3 class="ttl"><span class="badge ${it.type}">${TYPES[it.type]}</span>${esc(it.title)}${chip}${demo}</h3>
+      ${lines}
+      <div class="track" aria-hidden="true"><i class="rel" style="width:${relW}%"></i><i class="seen" style="width:${seenW}%"></i></div>
+      <div class="acts">
+        <button class="btn sm" data-act="minus" aria-label="Un de moins">−</button>
+        <button class="btn sm primary" data-act="plus">+1 vu</button>
+        ${bl > 1 ? '<button class="btn sm" data-act="seen">Tout vu</button>' : ''}
+        ${href ? `<a class="btn sm" href="${esc(href)}" target="_blank" rel="noopener">${it.type === 'scan' ? 'Lire' : 'Regarder'}</a>` : ''}
+        <button class="btn sm" data-act="edit">Modifier</button>
+      </div>
+    </div>
+    ${fl ? `<div class="fl">${fl}</div>` : ''}
+  </article>`;
+}
+
+function emptyState() {
+  return `<section class="empty">
+    <h2>Rien sur le tableau pour l’instant</h2>
+    <p>Ajoute un animé. Les sorties sont récupérées automatiquement (AniList) et ce qui est sorti sans que tu l’aies vu apparaît dans « À rattraper ».</p>
+    <div class="acts"><button class="btn primary" data-act="add">Ajouter un titre</button><button class="btn" data-act="import-list">Importer ma liste AniList / MAL</button><button class="btn" data-act="demo">Voir avec des exemples</button></div>
+  </section>`;
+}
+
+function behindView(now) {
+  let list = state.items.filter(i => i.status === 'watching' && backlogOf(i, now) > 0);
+  if (ui.sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+  else if (ui.sort === 'old') list.sort((a, b) => (a.touched || 0) - (b.touched || 0));
+  else list.sort((a, b) => backlogOf(b, now) - backlogOf(a, now));
+  if (!list.length) {
+    const n = state.items.filter(i => i.status === 'watching').map(i => ({ i, n: nextOf(i, now) })).filter(r => r.n).sort((a, b) => a.n.at - b.n.at)[0];
+    return `<section class="empty"><h2>Tu es à jour</h2><p>${n ? `Prochaine sortie : <b>${esc(n.i.title)}</b>, ${esc(n.n.label)} ${rel(n.n.at, now)}.` : 'Aucune sortie en attente pour tes titres en cours.'}</p></section>`;
+  }
+  return `<div class="grid">${list.map(i => card(i, now)).join('')}</div>`;
+}
+/* ---------- Bientôt : mes titres et nouveautés ---------- */
+const DISC_DAYS = 7;
+const disc = { loading: false, error: null, at: 0, anime: [], serie: [], filter: 'all' };
+const dayKey = t => new Date(t).toDateString();
+function dayHead(t, now) {
+  const k = dayKey(t);
+  return k === dayKey(now) ? 'Aujourd’hui' : k === dayKey(now + DAY) ? 'Demain' : cap(fmtShort.format(t));
+}
+function groupDays(rows, now) {
+  let html = '', last = '';
+  rows.forEach(r => {
+    const k = dayKey(r.at);
+    if (k !== last) { last = k; html += `<div class="day">${esc(dayHead(r.at, now))}</div>`; }
+    html += r.html;
+  });
+  return html;
+}
+function myRow(i, n, now, kind) {
+  const tag = kind === 'watch' ? '<span class="tag watch">Je regarde</span>' : '<span class="tag plan">À voir</span>';
+  return `<div class="soon ${kind}" data-id="${esc(i.id)}">
+    <span class="hm">${esc(fmtHM.format(n.at))}</span>
+    <span class="nm">${tag}<span class="badge ${i.type}">${TYPES[i.type]}</span>${esc(i.title)} · <b>${esc(n.label)}</b></span>
+    <span class="rl">${rel(n.at, now)}</span>
+  </div>`;
+}
+function newRow(e, now) {
+  const isA = e.kind === 'anime';
+  const title = isA ? (e.m.title.english || e.m.title.romaji) : e.show.name;
+  const id = isA ? e.m.id : e.show.id;
+  const info = isA ? (ALFMT[e.m.format] || '')
+    : [(e.show.network && e.show.network.name) || (e.show.webChannel && e.show.webChannel.name), e.show.language === 'Korean' ? 'Coréen' : ''].filter(Boolean).join(' · ');
+  return `<div class="soon new">
+    <span class="hm">${e.approx ? '—' : esc(fmtHM.format(e.at))}</span>
+    <span class="nm"><span class="tag new">Nouveauté</span><span class="badge ${isA ? 'anime' : 'serie'}">${isA ? 'Animé' : 'Série'}</span>${esc(title)} · <b>${esc(e.label)}</b>${e.premiere ? '<span class="chip">Première</span>' : ''}${info ? ` <span class="meta">· ${esc(info)}</span>` : ''}</span>
+    <span class="rl">${rel(e.at, now)}</span>
+    <span class="act"><button class="btn sm primary" data-act="disc-add" data-k="${e.kind}:${id}" data-st="watching">Je regarde</button><button class="btn sm" data-act="disc-add" data-k="${e.kind}:${id}" data-st="plan">À voir</button></span>
+  </div>`;
+}
+const isPopA = m => (m.popularity || 0) >= 20000;
+const isPopS = s => (s.weight || 0) >= 80 || (s.language === 'Korean' && (s.weight || 0) >= 50);
+function discoverRows(now) {
+  const mineA = new Set(state.items.filter(i => i.provider === 'anilist').map(i => String(i.pid)));
+  const mineS = new Set(state.items.filter(i => i.provider === 'tvmaze').map(i => String(i.pid)));
+  const a = !ui.sAnime ? [] : disc.anime.filter(e => !mineA.has(String(e.m.id)) && e.at > now && (!ui.sPop || isPopA(e.m))).map(e => Object.assign({ kind: 'anime' }, e));
+  const s = !ui.sSerie ? [] : disc.serie.filter(e => !mineS.has(String(e.show.id)) && e.at > now && (!ui.sPop || isPopS(e.show))).map(e => Object.assign({ kind: 'serie' }, e));
+  return [...a, ...s].sort((x, y) => x.at - y.at).slice(0, 80);
+}
+function soonView(now) {
+  const f = disc.filter;
+  const mine = state.items.filter(i => i.status === 'watching' || i.status === 'plan')
+    .map(i => ({ i, n: nextOf(i, now) })).filter(r => r.n && r.n.at - now < 30 * DAY).sort((a, b) => a.n.at - b.n.at);
+  const watch = mine.filter(r => r.i.status === 'watching'), plan = mine.filter(r => r.i.status === 'plan');
+  const sec = (cls, title, count, note, body) => `<section class="sec ${cls}"><h2>${title} <span class="n">${count}</span></h2>${note ? `<p class="note">${note}</p>` : ''}${body}</section>`;
+  let html = '';
+  if (f !== 'new') {
+    html += sec('watch', 'Tu les regardes', watch.length, '', watch.length
+      ? groupDays(watch.map(r => ({ at: r.n.at, html: myRow(r.i, r.n, now, 'watch') })), now)
+      : '<p class="note">Aucune sortie annoncée dans les 30 prochains jours pour les titres que tu regardes.</p>');
+    if (plan.length) html += sec('plan', 'Dans ta liste, pas encore commencés', plan.length, '', groupDays(plan.map(r => ({ at: r.n.at, html: myRow(r.i, r.n, now, 'plan') })), now));
+  }
+  if (f !== 'mine') {
+    const fresh = discoverRows(now);
+    let body = fresh.length ? groupDays(fresh.map(e => ({ at: e.at, html: newRow(e, now) })), now) : '';
+    if (disc.loading) body += '<p class="note">Chargement des nouveautés…</p>';
+    else if (!fresh.length && !disc.error) body += '<p class="note">Rien à signaler pour l’instant.</p>';
+    if (disc.error) body += `<p class="warn">${esc(disc.error)}</p>`;
+    html += sec('new', 'Pas encore dans ta liste', fresh.length,
+      `${ui.sPop ? 'Les plus populaires' : 'Une sélection large'} des ${DISC_DAYS} prochains jours : animés (AniList). Ajoute un titre pour le suivre.`, body);
+  }
+  return html;
+}
+
+async function fetchDiscoverAnime() {
+  const f = ['TV', 'TV_SHORT', 'ONA', 'MOVIE'];
+  const q = 'query($st:MediaStatus,$p:Int,$f:[MediaFormat]){Page(page:$p,perPage:50){media(type:ANIME,status:$st,format_in:$f,sort:POPULARITY_DESC,isAdult:false){id title{romaji english} coverImage{medium} format status episodes popularity startDate{year month day} nextAiringEpisode{episode airingAt}}}}';
+  const parts = await Promise.all([
+    anilist(q, { st: 'RELEASING', p: 1, f }), anilist(q, { st: 'RELEASING', p: 2, f }), anilist(q, { st: 'NOT_YET_RELEASED', p: 1, f })
+  ]);
+  const now = Date.now(), lim = now + DISC_DAYS * DAY, seen = new Set(), out = [];
+  parts.flatMap(d => d.Page.media).forEach(m => {
+    if (seen.has(m.id)) return; seen.add(m.id);
+    let at = null, label = '', approx = false, premiere = false;
+    if (m.nextAiringEpisode) {
+      at = m.nextAiringEpisode.airingAt * 1000; label = 'Ép. ' + m.nextAiringEpisode.episode; premiere = m.nextAiringEpisode.episode === 1;
+    } else if (m.startDate && m.startDate.year && m.startDate.month && m.startDate.day) {
+      at = new Date(m.startDate.year, m.startDate.month - 1, m.startDate.day, 12).getTime();
+      label = m.format === 'MOVIE' ? 'Film' : 'Début'; approx = true; premiere = m.format !== 'MOVIE';
+    }
+    if (at == null || at <= now || at > lim) return;
+    out.push({ m, at, label, approx, premiere });
+  });
+  return out;
+}
+async function fetchDiscoverSeries() {
+  const urls = [];
+  for (let k = 0; k < DISC_DAYS; k++) {
+    const d = new Date(Date.now() + k * DAY), ds = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    urls.push('https://api.tvmaze.com/schedule/web?date=' + ds, 'https://api.tvmaze.com/schedule?country=KR&date=' + ds, 'https://api.tvmaze.com/schedule?country=US&date=' + ds);
+  }
+  const eps = []; let n = 0, fails = 0;
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    while (n < urls.length) {
+      const u = urls[n++];
+      try { eps.push(...await getJson(u)); } catch (e) { fails++; }
+    }
+  }));
+  if (fails === urls.length) throw new Error('service injoignable (réseau ou blocage du navigateur)');
+  const now = Date.now(), best = new Map();
+  eps.forEach(e => {
+    const s = e.show || (e._embedded && e._embedded.show);
+    if (!s || e.type !== 'regular' || e.number == null || s.type !== 'Scripted') return;
+    const w = s.weight || 0;
+    if (w < 40) return;
+    const at = e.airstamp ? Date.parse(e.airstamp) : null;
+    if (!at || at <= now) return;
+    const cur = best.get(s.id);
+    if (cur && cur.at <= at) return;
+    best.set(s.id, { show: s, at, label: `S${e.season}E${pad(e.number)}`, premiere: e.number === 1 });
+  });
+  return [...best.values()].sort((a, b) => a.at - b.at);
+}
+async function loadDiscover(force = false) {
+  if (disc.loading || (!force && disc.at && Date.now() - disc.at < HOUR)) return;
+  disc.loading = true; disc.error = null; render();
+  const errs = [];
+  try { disc.anime = await fetchDiscoverAnime(); } catch (e) { errs.push('AniList : ' + e.message); }
+  if (SERIES_ON) try { disc.serie = await fetchDiscoverSeries(); } catch (e) { errs.push('TVmaze : ' + e.message); }
+  disc.error = errs.length ? errs.join(' · ') : null;
+  disc.at = errs.length === (SERIES_ON ? 2 : 1) ? 0 : Date.now();
+  disc.loading = false; render();
+}
+function addMedia(m, status) {
+  if (state.items.some(i => i.provider === 'anilist' && String(i.pid) === String(m.id))) return;
+  const it = newItem({ type: 'anime', provider: 'anilist', pid: String(m.id), title: m.title.english || m.title.romaji, cover: m.coverImage && m.coverImage.medium || null, status });
+  applyAnilist(it, m); it.checkedAt = Date.now();
+  state.items.push(it); save(); render();
+  toast('Ajouté : ' + it.title);
+}
+async function addShow(s, status) {
+  if (state.items.some(i => i.provider === 'tvmaze' && String(i.pid) === String(s.id))) return;
+  const it = newItem({ type: 'serie', provider: 'tvmaze', pid: String(s.id), title: s.name, status, ended: s.status === 'Ended',
+    cover: (s.image && s.image.medium || '').replace('http://', 'https://') || null });
+  state.items.push(it); save(); render();
+  toast('Ajouté : ' + it.title);
+  await refreshItems([it]);
+}
+function addFromDisc(key, status) {
+  const [k, id] = key.split(':');
+  if (k === 'anime') { const e = disc.anime.find(x => String(x.m.id) === id); if (e) addMedia(e.m, status); }
+  else { const e = disc.serie.find(x => String(x.show.id) === id); if (e) addShow(e.show, status); }
+}
+
+function libView(now) {
+  const q = ui.q.trim().toLowerCase();
+  const list = state.items
+    .filter(i => (ui.fType === 'all' || i.type === ui.fType) && (ui.fStatus === 'all' || i.status === ui.fStatus) && (!q || i.title.toLowerCase().includes(q)))
+    .sort((a, b) => (b.touched || 0) - (a.touched || 0));
+  if (!list.length) return `<section class="empty"><h2>Aucun résultat</h2><p>Aucun titre ne correspond à ces filtres.</p></section>`;
+  return `<div class="grid">${list.map(i => card(i, now)).join('')}</div>`;
+}
+
+let lastHtml = '';
+function render() {
+  const now = Date.now();
+  const watching = state.items.filter(i => i.status === 'watching');
+  let total = 0, titles = 0, soon = 0;
+  watching.forEach(i => {
+    const b = backlogOf(i, now);
+    if (b > 0) { total += b; titles++; }
+    const n = nextOf(i, now);
+    if (n && n.at - now < 7 * DAY) soon++;
+  });
+  $('#stats').innerHTML = stat('Sorties non vues', total) + stat('Titres en retard', titles) + stat('Sorties sous 7 jours', soon);
+  $('#clock').textContent = cap(fmtDay.format(now)) + ' · ' + fmtHM.format(now);
+  $('#cBehind').textContent = titles ? titles : '';
+  $('#cSoon').textContent = soon ? soon : '';
+  $('#cLib').textContent = state.items.length ? state.items.length : '';
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === ui.tab)));
+  const has = state.items.length > 0;
+  $('#toolsBehind').hidden = !(has && ui.tab === 'behind');
+  $('#toolsLib').hidden = !(has && ui.tab === 'lib');
+  $('#toolsSeason').hidden = ui.tab !== 'season';
+  $('#toolsSoon').hidden = ui.tab !== 'soon';
+  $('#soonOpts').hidden = disc.filter === 'mine';
+  const errs = state.items.filter(i => i.error && isLive(i)).length;
+  $('#rstat').textContent = has ? ((state.lastRefresh ? 'Sorties actualisées ' + rel(state.lastRefresh, now) : 'Sorties pas encore actualisées') + (errs ? ` · ${errs} titre${errs > 1 ? 's' : ''} sans données` : '')) : '';
+  const demos = state.items.some(i => i.demo);
+  $('#banner').innerHTML = demos ? `<div class="banner"><span>Ces titres sont des exemples. Ils ne sont pas connectés aux sites de sorties.</span><button class="btn sm" data-act="rmdemo">Retirer les exemples</button></div>` : '';
+  const html = ui.tab === 'season' ? seasonView(now) : ui.tab === 'swipe' ? swipeView() : ui.tab === 'discover' ? discoverView(now) : ui.tab === 'stats' ? statsView(now)
+    : ui.tab === 'soon' ? soonView(now) : !has ? emptyState() : ui.tab === 'behind' ? behindView(now) : libView(now);
+  if (html !== lastHtml) { $('#view').innerHTML = html; lastHtml = html; }
+}
+
+/* ---------- Actions ---------- */
+let toastT;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3400);
+}
+function bump(id, delta) {
+  const it = find(id); if (!it) return;
+  const now = Date.now(), l = latestOf(it, now);
+  let p = it.progress + delta;
+  if (p < 0) p = 0;
+  if (delta > 0 && l != null && p > l) {
+    if (it.progress >= l) { toast('Rien de plus n’est sorti pour l’instant.'); return; }
+    p = l;
+  }
+  const before = it.progress;
+  it.progress = p; it.touched = now;
+  if (delta > 0) logSeen(it, 1); else if (p < before) unlog(id);
+  if (it.status === 'plan' && p > 0) it.status = 'watching';
+  if (delta > 0 && it.ended && l != null && p >= l && it.status === 'watching') { setDone(it); toast('Terminé : ' + it.title); }
+  save(); render();
+}
+function markSeen(id) {
+  const it = find(id); if (!it) return;
+  const l = latestOf(it); if (l == null) return;
+  const n = backlogOf(it);
+  it.progress = l; it.touched = Date.now();
+  logSeen(it, n);
+  if (it.ended && it.status === 'watching') { setDone(it); toast('Terminé : ' + it.title); }
+  save(); render();
+}
+
+/* Ajout */
+let sType = 'anime', results = [], pick = -1, searchTok = 0, sNotes = [], searching = false, sQuery = '';
+function runSearch() {
+  const q = $('#sInp').value.trim();
+  if (q.length < 2) { results = []; sNotes = []; sQuery = ''; renderResults(); return; }
+  sQuery = q;
+  const tok = ++searchTok; searching = true; pick = -1; renderResults();
+  const jobs = sType === 'anime' ? [['AniList', searchAnilist(q, 'ANIME')]]
+    : sType === 'serie' ? [['TVmaze', searchTv(q)]]
+    : [['MangaDex', searchMd(q)], ['AniList', searchAnilist(q, 'MANGA')]];
+  Promise.allSettled(jobs.map(j => j[1])).then(res => {
+    if (tok !== searchTok) return;
+    results = []; sNotes = [];
+    res.forEach((s, k) => s.status === 'fulfilled' ? results.push(...s.value) : sNotes.push(jobs[k][0] + ' : ' + s.reason.message));
+    searching = false; renderResults();
+  });
+}
+function renderResults() {
+  const box = $('#sRes');
+  if (searching) { box.innerHTML = '<p class="note">Recherche…</p>'; return; }
+  let html = sNotes.map(n => `<p class="warn">${esc(n)}</p>`).join('');
+  if (!sQuery) { box.innerHTML = '<p class="note">Tape un titre, puis choisis le bon résultat.</p>'; return; }
+  if (!results.length && !sNotes.length) html += '<p class="note">Aucun résultat.</p>';
+  results.forEach((r, i) => {
+    const exists = state.items.some(x => x.provider === r.provider && String(x.pid) === String(r.pid));
+    const sub = [r.alt, r.year, r.meta].filter(Boolean).map(esc).join(' · ');
+    html += `<div class="res">
+      ${r.cover ? `<img class="rc" src="${esc(r.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="rc"></div>'}
+      <div><div class="rtt">${esc(r.title)}<span class="src">${esc(r.src)}</span></div><div class="meta">${sub}</div></div>
+      ${exists ? '<span class="note">Déjà ajouté</span>' : `<button class="btn sm" type="button" data-act="pick" data-i="${i}">${pick === i ? 'Annuler' : 'Choisir'}</button>`}
+      ${pick === i && !exists ? `<form class="addf" data-i="${i}">
+        <label>Statut<select name="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+        <label>Où en es-tu ?<input name="pg" placeholder="0, 12 ou S2E5" autocomplete="off"></label>
+        <button class="btn primary" type="submit">Ajouter</button>
+      </form>` : ''}
+    </div>`;
+  });
+  html += `<button class="btn sm" type="button" data-act="manual" style="justify-self:start">Ajouter « ${esc(sQuery)} » sans les sorties automatiques</button>`;
+  box.innerHTML = html;
+}
+function newItem(o) {
+  const now = Date.now();
+  return Object.assign({
+    id: uid(), type: 'anime', provider: 'manual', pid: '', title: '', cover: null, status: 'watching', progress: 0,
+    latest: null, latestManual: null, nextAt: null, nextNum: null, total: null, eps: null, ended: false,
+    checkedAt: 0, error: null, note: '', addedAt: now, touched: now, lastAt: null
+  }, o);
+}
+async function addFrom(r, status, pgTxt) {
+  if (state.items.some(x => x.provider === r.provider && String(x.pid) === String(r.pid))) return;
+  const it = newItem({ type: r.type, provider: r.provider, pid: String(r.pid), title: r.title, cover: r.cover, status, ended: !!r.ended });
+  state.items.push(it); save(); pick = -1; renderResults(); render();
+  toast('Titre ajouté, récupération des sorties…');
+  await refreshItems([it]);
+  const p = parseProgress(it, pgTxt);
+  if (p == null) toast('Progression non reconnue : réglée à 0. Tu peux la corriger dans « Modifier ».');
+  else it.progress = p;
+  if (status === 'done' && !pgTxt) { const l = latestOf(it); if (l != null) it.progress = l; }
+  it.touched = Date.now(); save(); render(); renderResults();
+}
+function addManual() {
+  if (!sQuery) return;
+  state.items.push(newItem({ type: sType, title: sQuery }));
+  save(); render(); renderResults();
+  toast('Ajouté. Renseigne le dernier sorti dans « Modifier » pour suivre le retard.');
+}
+function loadDemo() {
+  const now = Date.now();
+  const mk = o => newItem(Object.assign({ demo: true, checkedAt: now }, o));
+  state.items.push(
+    mk({ type: 'anime', title: 'Exemple : anime de la saison', progress: 6, latestManual: 9, nextAt: now + 2 * DAY + 3 * HOUR, nextNum: 10 })
+  );
+  save(); render();
+}
+
+/* Modification */
+let editId = null;
+function openEdit(id) {
+  const it = find(id); if (!it) return;
+  editId = id;
+  $('#eTitle').value = it.title; $('#eStatus').value = it.status; $('#eProg').value = progToInput(it);
+  $('#eLatest').value = it.latestManual ?? ''; $('#eNote').value = it.note || ''; $('#eUrl').value = it.url || '';
+  const src = it.provider === 'anilist' ? `<a href="https://anilist.co/${it.type === 'anime' ? 'anime' : 'manga'}/${esc(it.pid)}" target="_blank" rel="noopener">AniList</a>`
+    : it.provider === 'tvmaze' ? `<a href="https://www.tvmaze.com/shows/${esc(it.pid)}" target="_blank" rel="noopener">TVmaze</a>`
+    : it.provider === 'mangadex' ? `<a href="https://mangadex.org/title/${esc(it.pid)}" target="_blank" rel="noopener">MangaDex</a>` : 'saisie manuelle';
+  $('#eInfo').innerHTML = `Source : ${src}` + (it.checkedAt ? ` · vérifié ${rel(it.checkedAt, Date.now())}` : '') + (it.error ? `<div class="warn">${esc(it.error)}</div>` : '');
+  $('#editDlg').showModal();
+}
+function saveEdit(e) {
+  e.preventDefault();
+  const it = find(editId); if (!it) return;
+  const p = parseProgress(it, $('#eProg').value);
+  if (p == null) { toast('Progression non reconnue. Entre un numéro ou S2E5.'); return; }
+  const lt = $('#eLatest').value.trim();
+  it.title = $('#eTitle').value.trim() || it.title;
+  const st = $('#eStatus').value;
+  if (st === 'done' && it.status !== 'done') it.doneAt = Date.now();
+  if (st !== 'done') it.doneAt = null;
+  it.status = st;
+  it.url = $('#eUrl').value.trim();
+  if (p !== it.progress) it.touched = Date.now();
+  it.progress = p;
+  it.latestManual = lt === '' ? null : Math.max(0, parseFloat(lt));
+  it.note = $('#eNote').value.trim();
+  $('#editDlg').close(); save(); render();
+}
+
+/* Sauvegarde */
+function exportJson() {
+  const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'tableau-sorties-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+async function copyList() {
+  const list = state.items.filter(i => i.type === 'anime');
+  if (!list.length) { toast('Aucun animé à copier'); return; }
+  toast('Préparation…');
+  const mal = new Map();
+  try {
+    const al = list.filter(i => i.provider === 'anilist' && i.pid);
+    for (let k = 0; k < al.length; k += 50) {
+      const ids = al.slice(k, k + 50).map(i => Number(i.pid));
+      const d = await anilist('query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:ANIME){id idMal episodes}}}', { ids });
+      d.Page.media.forEach(m => mal.set(String(m.id), m));
+    }
+  } catch (e) { /* on copie quand même, sans id MAL */ }
+  const ST = { watching: 'watching', plan: 'plan_to_watch', paused: 'on_hold', done: 'completed', dropped: 'dropped' };
+  const txt = 'SYNCHRO MAL ' + new Date().toISOString().slice(0, 10) + '\n' + JSON.stringify(list.map(i => {
+    const m = mal.get(String(i.pid)) || {};
+    return { mal: m.idMal || null, titre: i.title, statut: ST[i.status] || 'plan_to_watch', vus: i.status === 'done' && m.episodes ? m.episodes : (i.progress || 0) };
+  }));
+  try { await navigator.clipboard.writeText(txt); }
+  catch (e) {
+    const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select();
+    try { document.execCommand('copy'); } catch (e2) {} t.remove();
+  }
+  toast(`${list.length} animés copiés — colle-les dans le chat avec Claude`);
+}
+async function exportMal() {
+  const list = state.items.filter(i => i.type === 'anime' && i.provider === 'anilist' && i.pid);
+  if (!list.length) { toast('Aucun animé AniList à exporter'); return; }
+  toast('Préparation de l’export…');
+  const mal = new Map();
+  try {
+    for (let k = 0; k < list.length; k += 50) {
+      const ids = list.slice(k, k + 50).map(i => Number(i.pid));
+      const d = await anilist('query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:ANIME){id idMal episodes}}}', { ids });
+      d.Page.media.forEach(m => mal.set(String(m.id), m));
+    }
+  } catch (e) { toast('Export impossible : ' + e.message); return; }
+  const ST = { watching: 'Watching', plan: 'Plan to Watch', paused: 'On-Hold', done: 'Completed', dropped: 'Dropped' };
+  const x = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  let n = 0, skip = 0, out = '<?xml version="1.0" encoding="UTF-8" ?>\n<myanimelist>\n<myinfo><user_export_type>1</user_export_type></myinfo>\n';
+  list.forEach(i => {
+    const m = mal.get(String(i.pid));
+    if (!m || !m.idMal) { skip++; return; }
+    n++;
+    const w = i.status === 'done' && m.episodes ? m.episodes : (i.progress || 0);
+    out += `<anime><series_animedb_id>${m.idMal}</series_animedb_id><series_title><![CDATA[${i.title.replace(/]]>/g, '')}]]></series_title><my_watched_episodes>${w}</my_watched_episodes><my_status>${ST[i.status] || 'Plan to Watch'}</my_status><update_on_import>1</update_on_import></anime>\n`;
+  });
+  out += '</myanimelist>\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([out], { type: 'text/xml' }));
+  a.download = 'animelist-pour-myanimelist.xml';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  toast(`${n} animés exportés` + (skip ? ` (${skip} sans fiche MAL ignorés)` : '') + ' — importe le fichier sur myanimelist.net/import.php');
+}
+function importJson(file) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    try {
+      const j = JSON.parse(fr.result);
+      if (!j || !Array.isArray(j.items)) throw new Error('format');
+      if (!confirm(`Remplacer ta liste actuelle (${state.items.length} titres) par les ${j.items.length} titres du fichier ?`)) return;
+      state = fix(Object.assign(blank(), j));
+      state.items = state.items.filter(i => i && i.title).map(i => newItem(i));
+      $('#langs').value = state.langs; save(); render();
+      toast('Liste importée.');
+    } catch (e) { toast('Fichier illisible : ce n’est pas une sauvegarde du tableau.'); }
+  };
+  fr.readAsText(file);
+}
+
+/* ---------- Saison ---------- */
+const SEAS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
+const SEAS_FR = { WINTER: 'Hiver', SPRING: 'Printemps', SUMMER: 'Été', FALL: 'Automne' };
+function seasonOptions() {
+  const d = new Date(), idx = Math.floor(d.getMonth() / 3), out = [];
+  for (const off of [-1, 0, 1]) {
+    let i = idx + off, y = d.getFullYear();
+    if (i < 0) { i = 3; y--; }
+    if (i > 3) { i = 0; y++; }
+    out.push({ key: SEAS[i] + '-' + y, s: SEAS[i], y, label: `${SEAS_FR[SEAS[i]]} ${y}` + (off === 0 ? ' (en cours)' : '') });
+  }
+  return out;
+}
+const season = { key: seasonOptions()[1].key, cache: new Map(), loading: false, error: null, q: '', fmt: 'tv' };
+const seasonOpt = () => seasonOptions().find(o => o.key === season.key) || seasonOptions()[1];
+const seasonCache = () => season.cache.get(seasonOpt().key + '|' + season.fmt);
+
+async function loadSeason(more = false) {
+  const opt = seasonOpt(), ck = opt.key + '|' + season.fmt;
+  let c = season.cache.get(ck);
+  if (!c) { c = { list: [], page: 0, hasNext: true }; season.cache.set(ck, c); }
+  if (season.loading || !c.hasNext || (!more && c.list.length)) return;
+  season.loading = true; season.error = null; render();
+  try {
+    const fmts = season.fmt === 'tv' ? ['TV', 'TV_SHORT', 'ONA'] : ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA'];
+    const d = await anilist(`query($s:MediaSeason,$y:Int,$p:Int,$f:[MediaFormat]){Page(page:$p,perPage:40){pageInfo{hasNextPage} media(season:$s,seasonYear:$y,type:ANIME,format_in:$f,sort:POPULARITY_DESC,isAdult:false){id title{romaji english} coverImage{medium} format status episodes genres averageScore startDate{year month day} nextAiringEpisode{episode airingAt}}}}`,
+      { s: opt.s, y: opt.y, p: c.page + 1, f: fmts });
+    c.list.push(...d.Page.media); c.page++; c.hasNext = d.Page.pageInfo.hasNextPage;
+  } catch (e) { season.error = e.message; }
+  season.loading = false; render();
+}
+function scard(m, now) {
+  const title = m.title.english || m.title.romaji;
+  const mine = state.items.find(i => i.provider === 'anilist' && String(i.pid) === String(m.id));
+  const sd = m.startDate && m.startDate.year && m.startDate.month ? new Date(m.startDate.year, m.startDate.month - 1, m.startDate.day || 1) : null;
+  const when = m.nextAiringEpisode ? `Prochain <b>Ép. ${m.nextAiringEpisode.episode}</b> · ${rel(m.nextAiringEpisode.airingAt * 1000, now)}`
+    : m.status === 'NOT_YET_RELEASED' && sd ? `Début <b>${esc(fmtShort.format(sd))}</b>` : esc(ALF[m.status] || '');
+  const info = [ALFMT[m.format] || m.format, m.episodes ? m.episodes + ' ép.' : null, m.averageScore ? m.averageScore + ' %' : null].filter(Boolean).map(esc).join(' · ');
+  const acts = mine ? `<span class="chip" style="margin-left:0">Dans ta liste · ${STATUS[mine.status]}</span>`
+    : `<button class="btn sm primary" data-act="season-add" data-mid="${m.id}" data-st="watching">Je regarde</button><button class="btn sm" data-act="season-add" data-mid="${m.id}" data-st="plan">À voir</button>`;
+  return `<article class="scard">
+    ${m.coverImage && m.coverImage.medium ? `<img class="cover" src="${esc(m.coverImage.medium)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="cover" aria-hidden="true">${esc(initials(title))}</div>`}
+    <div class="main">
+      <h3 class="ttl"><span class="badge anime">Animé</span>${esc(title)}</h3>
+      <div class="meta">${info}</div>
+      <div class="meta">${when}</div>
+      ${m.genres && m.genres.length ? `<div class="meta">${esc(m.genres.slice(0, 3).join(', '))}</div>` : ''}
+      <div class="acts">${acts}</div>
+    </div>
+  </article>`;
+}
+/* ---------- Genres et ajout commun ---------- */
+const GENRES = [
+  ['', 'Tous les genres', null, null],
+  ['action', 'Action', 'Action', 'Action'],
+  ['aventure', 'Aventure', 'Adventure', 'Adventure'],
+  ['comedie', 'Comédie', 'Comedy', 'Comedy'],
+  ['drame', 'Drame', 'Drama', 'Drama'],
+  ['fantasy', 'Fantasy', 'Fantasy', 'Fantasy'],
+  ['horreur', 'Horreur', 'Horror', 'Horror'],
+  ['mystere', 'Mystère', 'Mystery', 'Mystery'],
+  ['psycho', 'Psychologique', 'Psychological', 'Thriller'],
+  ['romance', 'Romance', 'Romance', 'Romance'],
+  ['sf', 'Science-fiction', 'Sci-Fi', 'Science-Fiction'],
+  ['sol', 'Tranche de vie', 'Slice of Life', 'Family'],
+  ['sport', 'Sport', 'Sports', 'Sports'],
+  ['surnat', 'Surnaturel', 'Supernatural', 'Supernatural'],
+  ['thriller', 'Thriller', 'Thriller', 'Thriller'],
+  ['crime', 'Policier', 'Mystery', 'Crime'],
+  ['mecha', 'Mecha', 'Mecha', null]
+];
+const PERIODS = [['', 'Toutes les années', null, null], ['2020', '2020 et après', 2020, 9999], ['2010', '2010 – 2019', 2010, 2019], ['2000', '2000 – 2009', 2000, 2009], ['old', 'Avant 2000', 0, 1999]];
+const GENRE_FR = Object.fromEntries(GENRES.filter(g => g[2]).map(g => [g[2], g[1]]));
+const mTitle = m => m.title.english || m.title.romaji;
+const mYear = m => m.seasonYear || (m.startDate && m.startDate.year) || '';
+const mineAnime = () => new Set(state.items.filter(i => i.provider === 'anilist').map(i => String(i.pid)));
+const mineShows = () => new Set(state.items.filter(i => i.provider === 'tvmaze').map(i => String(i.pid)));
+// kind : yes (déjà vu), plan (à voir), watch (je regarde)
+function addAnimeFrom(m, kind) {
+  if (mineAnime().has(String(m.id))) return null;
+  const it = newItem({ type: 'anime', provider: 'anilist', pid: String(m.id), title: mTitle(m),
+    cover: m.coverImage && (m.coverImage.medium || m.coverImage.large) || null, status: kind === 'watch' ? 'watching' : 'plan' });
+  applyAnilist(it, m); it.checkedAt = Date.now();
+  if (kind === 'yes') {
+    const last = m.episodes ?? (m.nextAiringEpisode ? m.nextAiringEpisode.episode - 1 : 0);
+    it.progress = last || 0;
+    if (m.status === 'FINISHED') setDone(it); else it.status = 'watching';
+  }
+  state.items.push(it);
+  return it;
+}
+async function addShowFrom(s, kind) {
+  if (mineShows().has(String(s.id))) return null;
+  const it = newItem({ type: 'serie', provider: 'tvmaze', pid: String(s.id), title: s.name, status: kind === 'watch' ? 'watching' : 'plan',
+    ended: s.status === 'Ended', cover: (s.image && s.image.medium || '').replace('http://', 'https://') || null });
+  state.items.push(it); save(); render();
+  refreshItems([it]).then(() => {
+    if (kind === 'yes' && state.items.includes(it)) {
+      it.progress = latestOf(it) || 0;
+      if (it.ended) setDone(it); else it.status = 'watching';
+      save(); render();
+    }
+  });
+  return it;
+}
+
+/* ---------- Swipe : remplir sa liste ---------- */
+const sw = { wait: 0, mode: 'anime', genre: '', period: '', queue: [], page: 0, loading: false, done: false, error: null, hist: [], count: 0, added: 0, gen: 0 };
+const SW_PAGES = 20;
+const TV_PAGES = (() => { const o = []; for (let k = 0; k < 200; k++) o.push(k, k + 200); return o; })();
+function swReset() { sw.queue = []; sw.page = 0; sw.done = false; sw.error = null; sw.gen++; }
+function swFresh() {
+  const sk = new Set(state.skipped.map(String));
+  if (sw.mode === 'anime') {
+    const mine = mineAnime();
+    return sw.queue.filter(m => !mine.has(String(m.id)) && !sk.has(String(m.id)));
+  }
+  const mine = mineShows();
+  return sw.queue.filter(s => !mine.has(String(s.id)) && !sk.has('tv' + s.id));
+}
+function swShowOk(s) {
+  if (s.type !== 'Scripted' || (s.weight || 0) < 85 || !s.premiered) return false;
+  const g = GENRES.find(x => x[0] === sw.genre), p = PERIODS.find(x => x[0] === sw.period);
+  if (g && g[3] && !(s.genres || []).includes(g[3])) return false;
+  if (g && g[0] && !g[3]) return false;
+  const y = +s.premiered.slice(0, 4);
+  if (p && p[2] != null && (y < p[2] || y > p[3])) return false;
+  return true;
+}
+async function loadSwipe(auto = 0) {
+  if (sw.loading || sw.done) return;
+  if (swFresh().length >= 8) return;
+  const gen = sw.gen, before = sw.queue.length;
+  sw.loading = true; sw.error = null; render();
+  try {
+    let guard = 0;
+    if (sw.mode === 'anime') {
+      const g = GENRES.find(x => x[0] === sw.genre), p = PERIODS.find(x => x[0] === sw.period);
+      const v = { g: g && g[2] ? [g[2]] : null, a: p && p[2] != null ? p[2] * 10000 - 1 : null, b: p && p[2] != null ? (p[3] + 1) * 10000 : null };
+      while (gen === sw.gen && swFresh().length < 15 && sw.page < SW_PAGES && guard++ < 3) {
+        if (guard > 1) await sleep(800);
+        sw.page++;
+        const d = await anilistPatient('query($p:Int,$g:[String],$a:FuzzyDateInt,$b:FuzzyDateInt){Page(page:$p,perPage:50){pageInfo{hasNextPage} media(type:ANIME,format_in:[TV,TV_SHORT,MOVIE],sort:POPULARITY_DESC,isAdult:false,genre_in:$g,startDate_greater:$a,startDate_lesser:$b){id title{romaji english} coverImage{large medium} format status episodes seasonYear startDate{year} genres nextAiringEpisode{episode airingAt}}}}', Object.assign({ p: sw.page }, v));
+        if (gen !== sw.gen) break;
+        sw.queue.push(...d.Page.media.filter(m => m.status !== 'NOT_YET_RELEASED'));
+        render();
+        if (!d.Page.pageInfo || !d.Page.pageInfo.hasNextPage) { sw.done = true; break; }
+      }
+      if (sw.page >= SW_PAGES) sw.done = true;
+    } else {
+      while (gen === sw.gen && swFresh().length < 12 && sw.page < TV_PAGES.length && guard++ < 4) {
+        if (guard > 1) await sleep(300);
+        const pg = TV_PAGES[sw.page++];
+        let list = [];
+        try { list = await getJson('https://api.tvmaze.com/shows?page=' + pg); } catch (e) { if (!/404/.test(e.message)) throw e; }
+        if (gen !== sw.gen) break;
+        sw.queue.push(...list.filter(swShowOk).sort((a, b) => (b.weight || 0) - (a.weight || 0)));
+        render();
+      }
+      if (sw.page >= TV_PAGES.length) sw.done = true;
+    }
+  } catch (e) { if (gen === sw.gen) sw.error = e.message; }
+  sw.loading = false; sw.wait = 0;
+  render();
+  // relance : si les filtres ont changé pendant le chargement, ou s'il manque encore des cartes (sans erreur, au plus 4 fois d'affilée)
+  if (gen !== sw.gen) loadSwipe();
+  else if (!sw.error && swFresh().length < 8 && !sw.done && auto < 4) setTimeout(() => loadSwipe(auto + 1), 500);
+}
+// AniList limite le nombre de requêtes : on attend au lieu d'échouer
+async function anilistPatient(q, v) {
+  for (let k = 0; ; k++) {
+    try { return await anilist(q, v); }
+    catch (e) {
+      if (!/429|Too Many/i.test(e.message) || k >= 2) throw new Error(/429|Too Many/i.test(e.message) ? 'AniList limite les requêtes pour le moment. Réessaie dans une minute.' : e.message);
+      sw.wait = 30; render(); await sleep(30000);
+    }
+  }
+}
+function swCard(cur) {
+  const isA = sw.mode === 'anime';
+  const t = isA ? mTitle(cur) : cur.name;
+  const yr = isA ? mYear(cur) : (cur.premiered || '').slice(0, 4);
+  const gen = (cur.genres || []).slice(0, 3).map(g => isA ? (GENRE_FR[g] || g) : g).join(', ');
+  const info = isA ? [ALFMT[cur.format] || cur.format, yr, cur.episodes ? cur.episodes + ' ép.' : ''] : [yr, cur.network && cur.network.name || cur.webChannel && cur.webChannel.name, cur.status === 'Ended' ? 'Terminée' : 'En cours'];
+  const img = isA ? (cur.coverImage && (cur.coverImage.large || cur.coverImage.medium)) : (cur.image && (cur.image.original || cur.image.medium) || '').replace('http://', 'https://');
+  return `<div class="swc" id="swc"><span class="stamp y">VU</span><span class="stamp n">PAS VU</span>${img ? `<img src="${esc(img)}" alt="" draggable="false" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div class="cap"><b>${esc(t)}</b><span>${esc(info.filter(Boolean).join(' · '))}</span>${gen ? `<span class="gn">${esc(gen)}</span>` : ''}</div></div>`;
+}
+function swipeView() {
+  const cur = swFresh()[0];
+  const opts = (arr, v) => arr.filter(x => sw.mode === 'anime' || x[0] === '' || x[3] !== null).map(x => `<option value="${x[0]}"${x[0] === v ? ' selected' : ''}>${esc(x[1])}</option>`).join('');
+  const bar = `<div class="swf">
+    <div class="seg" role="group" aria-label="Type"${SERIES_ON ? '' : ' hidden'}><button class="btn sm" data-act="sw-mode" data-m="anime" aria-pressed="${sw.mode === 'anime'}">Animés</button><button class="btn sm" data-act="sw-mode" data-m="serie" aria-pressed="${sw.mode === 'serie'}">Séries</button></div>
+    <select id="swGenre" aria-label="Genre">${opts(GENRES, sw.genre)}</select>
+    <select id="swPeriod" aria-label="Période">${PERIODS.map(x => `<option value="${x[0]}"${x[0] === sw.period ? ' selected' : ''}>${esc(x[1])}</option>`).join('')}</select>
+  </div>`;
+  let card = '';
+  if (cur) {
+    card = swCard(cur) + `
+    <div class="swb"><button class="btn" data-act="sw-no">✘ Pas vu</button><button class="btn" data-act="sw-plan">À voir</button><button class="btn primary" data-act="sw-yes">✔ Déjà vu</button></div>
+    <p class="note">Glisse la carte à droite (vu) ou à gauche (pas vu) · flèches du clavier · ↑ = à voir · Z = annuler</p>`;
+  } else if (sw.loading) card = `<p class="note">${sw.wait ? 'AniList demande de patienter, nouvel essai dans 30 s…' : `Chargement des ${sw.mode === 'anime' ? 'animés' : 'séries'}…`}</p>`;
+  else if (sw.error) card = `<p class="warn">${esc(sw.error)}</p><button class="btn" data-act="sw-more">Réessayer</button>`;
+  else if (!sw.done) card = '<p class="note">Rien de plus pour l’instant avec ces filtres.</p><button class="btn" data-act="sw-more">Chercher plus loin</button>';
+  else card = '<p class="note">Plus rien à te proposer avec ces filtres. Change de genre ou de période.</p>';
+  const src = sw.mode === 'anime' ? 'Les plus populaires d’abord (AniList).' : 'Séries populaires (TVmaze), par lots.';
+  return `<section class="swz">${bar}<p class="note">${sw.added} ajouté${sw.added > 1 ? 's' : ''} · ${sw.count} passé${sw.count > 1 ? 's' : ''} cette session · ${state.skipped.length} « pas vu » mémorisés. ${src}</p>${card}
+  ${sw.hist.length ? '<button class="btn sm" data-act="sw-undo">↶ Annuler</button>' : ''}</section>`;
+}
+async function swAct(kind) {
+  const cur = swFresh()[0]; if (!cur) return;
+  const isA = sw.mode === 'anime';
+  const entry = { key: isA ? String(cur.id) : 'tv' + cur.id, kind, itemId: null };
+  sw.hist.push(entry); if (sw.hist.length > 30) sw.hist.shift();
+  sw.count++;
+  if (kind === 'no') { state.skipped.push(entry.key); save(); render(); loadSwipe(); return; }
+  const k = kind === 'plan' ? 'plan' : 'yes';
+  if (isA) { const it = addAnimeFrom(cur, k); if (it) { entry.itemId = it.id; sw.added++; } save(); render(); }
+  else { sw.added++; const p = addShowFrom(cur, k); const it = await p; if (it) entry.itemId = it.id; }
+  loadSwipe();
+}
+function swUndo() {
+  const h = sw.hist.pop(); if (!h) return;
+  if (h.kind === 'no') state.skipped = state.skipped.filter(x => String(x) !== h.key);
+  else { state.items = state.items.filter(i => i.id !== h.itemId); sw.added = Math.max(0, sw.added - 1); }
+  sw.count = Math.max(0, sw.count - 1);
+  save(); render();
+}
+(function swGestures() {
+  const v = document.getElementById('view'); let el = null, x0 = 0, dx = 0;
+  v.addEventListener('pointerdown', e => { const c = e.target.closest('#swc'); if (!c) return; el = c; x0 = e.clientX; dx = 0; try { c.setPointerCapture(e.pointerId); } catch (_) {} });
+  v.addEventListener('pointermove', e => {
+    if (!el) return; dx = e.clientX - x0;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
+    const y = el.querySelector('.stamp.y'), n = el.querySelector('.stamp.n');
+    y.style.opacity = dx > 0 ? Math.min(1, dx / 90) : 0; n.style.opacity = dx < 0 ? Math.min(1, -dx / 90) : 0;
+  });
+  const end = () => {
+    if (!el) return; const c = el; el = null;
+    if (Math.abs(dx) > 90) { c.style.transition = 'transform .15s'; c.style.transform = `translateX(${dx > 0 ? 500 : -500}px)`; setTimeout(() => swAct(dx > 0 ? 'yes' : 'no'), 120); }
+    else { c.style.transform = ''; c.querySelectorAll('.stamp').forEach(s => s.style.opacity = 0); }
+  };
+  v.addEventListener('pointerup', end); v.addEventListener('pointercancel', end);
+  v.addEventListener('change', e => {
+    if (e.target.id === 'swGenre') { sw.genre = e.target.value; swReset(); render(); loadSwipe(); }
+    if (e.target.id === 'swPeriod') { sw.period = e.target.value; swReset(); render(); loadSwipe(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (ui.tab !== 'swipe' || (e.target.closest && e.target.closest('input,textarea,select')) || document.querySelector('dialog[open]')) return;
+    if (e.key === 'ArrowRight') swAct('yes'); else if (e.key === 'ArrowLeft') swAct('no'); else if (e.key === 'ArrowUp') { e.preventDefault(); swAct('plan'); }
+    else if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') swUndo();
+  });
+})();
+
+/* ---------- Découvrir : suites et recommandations ---------- */
+const dsc = { loading: false, error: null, at: 0, seq: [], rec: [], done: 0, total: 0 };
+const DSC_FMT = ['TV', 'TV_SHORT', 'ONA', 'MOVIE'];
+async function loadDiscovery(force = false) {
+  if (dsc.loading || (!force && dsc.at && Date.now() - dsc.at < 6 * HOUR)) return;
+  const src = state.items.filter(i => i.type === 'anime' && i.provider === 'anilist' && i.pid);
+  dsc.loading = true; dsc.error = null; dsc.done = 0; dsc.total = src.length; render();
+  const M = 'id title{romaji english} coverImage{medium large} format status episodes seasonYear startDate{year month day} averageScore popularity genres nextAiringEpisode{episode airingAt}';
+  const q = `query($ids:[Int]){Page(perPage:6){media(id_in:$ids,type:ANIME){id relations{edges{relationType node{type ${M}}}} recommendations(sort:RATING_DESC,perPage:8){nodes{rating mediaRecommendation{${M}}}}}}}`;
+  const seq = new Map(), rec = new Map(), byPid = new Map(src.map(i => [String(i.pid), i]));
+  try {
+    const chunks = []; for (let k = 0; k < src.length; k += 6) chunks.push(src.slice(k, k + 6).map(i => Number(i.pid)));
+    let n = 0;
+    await Promise.all(Array.from({ length: 2 }, async () => {
+      while (n < chunks.length) {
+        const ids = chunks[n++];
+        const d = await anilist(q, { ids });
+        d.Page.media.forEach(m => {
+          const from = byPid.get(String(m.id)); if (!from) return;
+          const seen = from.status === 'done' || from.status === 'watching';
+          (m.relations && m.relations.edges || []).forEach(e => {
+            const x = e.node;
+            if (e.relationType !== 'SEQUEL' || !x || x.type !== 'ANIME' || !DSC_FMT.includes(x.format) || !seen) return;
+            const c = seq.get(x.id) || { m: x, from: [] };
+            if (!c.from.includes(from.title)) c.from.push(from.title);
+            seq.set(x.id, c);
+          });
+          if (seen) (m.recommendations && m.recommendations.nodes || []).forEach(r => {
+            const x = r.mediaRecommendation;
+            if (!x || (r.rating || 0) <= 0 || !DSC_FMT.includes(x.format) || x.status === 'NOT_YET_RELEASED') return;
+            const c = rec.get(x.id) || { m: x, from: [], score: 0 };
+            if (!c.from.includes(from.title)) c.from.push(from.title);
+            c.score += Math.log2(1 + r.rating);
+            rec.set(x.id, c);
+          });
+        });
+        dsc.done = Math.min(src.length, dsc.done + ids.length); render();
+      }
+    }));
+    dsc.seq = [...seq.values()];
+    dsc.rec = [...rec.values()].map(c => Object.assign(c, { score: c.score * (1 + 0.15 * (c.from.length - 1)) + (c.m.averageScore || 60) / 40 }));
+    dsc.at = Date.now();
+  } catch (e) { dsc.error = e.message; }
+  dsc.loading = false; render();
+}
+function dscHidden() {
+  const mine = mineAnime(), sk = new Set(state.skipped.map(String));
+  return m => mine.has(String(m.id)) || sk.has(String(m.id));
+}
+function dscCard(c, why, extra) {
+  const m = c.m, img = m.coverImage && (m.coverImage.medium || m.coverImage.large);
+  const gen = (m.genres || []).slice(0, 3).map(g => GENRE_FR[g] || g).join(', ');
+  const info = [ALFMT[m.format] || m.format, mYear(m), m.episodes ? m.episodes + ' ép.' : '', m.averageScore ? m.averageScore + ' %' : ''].filter(Boolean).join(' · ');
+  return `<article class="scard dcard">
+    ${img ? `<img class="cover" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="cover" aria-hidden="true">${esc(initials(mTitle(m)))}</div>`}
+    <div class="main">
+      <h3 class="ttl"><span class="badge anime">Animé</span>${esc(mTitle(m))}${extra || ''}</h3>
+      <div class="meta">${esc(info)}</div>
+      ${gen ? `<div class="meta">${esc(gen)}</div>` : ''}
+      <div class="meta why">${why}</div>
+      <div class="acts"><button class="btn sm primary" data-act="dsc-add" data-id="${m.id}" data-k="watch">Je regarde</button><button class="btn sm" data-act="dsc-add" data-id="${m.id}" data-k="plan">À voir</button><button class="btn sm" data-act="dsc-add" data-id="${m.id}" data-k="yes">Déjà vu</button><button class="btn sm" data-act="dsc-no" data-id="${m.id}" title="Ne plus proposer">Pas intéressé</button></div>
+    </div>
+  </article>`;
+}
+const fromTxt = arr => esc(arr.slice(0, 2).join(', ')) + (arr.length > 2 ? ` et ${arr.length - 2} autre${arr.length > 3 ? 's' : ''}` : '');
+function discoverView(now) {
+  const hide = dscHidden();
+  const has = state.items.some(i => i.type === 'anime' && i.provider === 'anilist');
+  if (!has) return '<section class="sec"><p class="note">Ajoute d’abord quelques animés (onglet Swipe ou import) : les suites et les recommandations partent de ta liste.</p></section>';
+  const seq = dsc.seq.filter(c => !hide(c.m));
+  const out = seq.filter(c => c.m.status === 'FINISHED' || c.m.status === 'RELEASING' || c.m.status === 'HIATUS').sort((a, b) => (b.m.popularity || 0) - (a.m.popularity || 0));
+  const soon = seq.filter(c => c.m.status === 'NOT_YET_RELEASED').sort((a, b) => (b.m.popularity || 0) - (a.m.popularity || 0));
+  const rec = dsc.rec.filter(c => !hide(c.m)).sort((a, b) => b.score - a.score).slice(0, 30);
+  const st = m => m.status === 'RELEASING' ? (m.nextAiringEpisode ? `<span class="chip">En cours · Ép. ${m.nextAiringEpisode.episode} ${esc(rel(m.nextAiringEpisode.airingAt * 1000, now))}</span>` : '<span class="chip">En cours</span>') : m.status === 'NOT_YET_RELEASED' ? `<span class="chip">Annoncé${m.startDate && m.startDate.year ? ' · ' + esc([m.startDate.month ? cap(new Intl.DateTimeFormat('fr-FR', { month: 'long' }).format(new Date(2000, m.startDate.month - 1, 1))) : '', m.startDate.year].filter(Boolean).join(' ')) : ''}</span>` : '';
+  let head = `<div class="tools" style="padding-top:0"><span class="note">${dsc.loading ? `Analyse de ta liste… ${dsc.done}/${dsc.total}` : dsc.at ? 'Mis à jour à ' + fmtHM.format(dsc.at) : ''}</span><button class="btn sm" data-act="dsc-refresh"${dsc.loading ? ' disabled' : ''}>Actualiser</button></div>`;
+  if (dsc.error) head += `<p class="warn">AniList : ${esc(dsc.error)}</p>`;
+  const sec = (cls, title, n, note, body) => `<section class="sec ${cls}"><h2>${title} <span class="n">${n}</span></h2>${note ? `<p class="note">${note}</p>` : ''}${body}</section>`;
+  const grid = arr => `<div class="grid">${arr.join('')}</div>`;
+  let html = head;
+  html += sec('watch', 'Suites déjà disponibles', out.length, 'Saisons et films qui continuent des titres que tu as vus ou que tu regardes.',
+    out.length ? grid(out.map(c => dscCard(c, 'Suite de ' + fromTxt(c.from), st(c.m)))) : `<p class="note">${dsc.loading ? 'Recherche…' : 'Aucune suite manquante : tu es à jour.'}</p>`);
+  if (soon.length) html += sec('plan', 'Suites annoncées', soon.length, '', grid(soon.map(c => dscCard(c, 'Suite de ' + fromTxt(c.from), st(c.m)))));
+  html += sec('new', 'Recommandés pour toi', rec.length, 'D’après les avis des utilisateurs d’AniList sur les titres que tu as vus.',
+    rec.length ? grid(rec.map(c => dscCard(c, 'Parce que tu as vu ' + fromTxt(c.from), st(c.m)))) : `<p class="note">${dsc.loading ? 'Recherche…' : 'Rien à proposer pour l’instant.'}</p>`);
+  return html;
+}
+function dscFind(id) {
+  const c = dsc.seq.find(x => String(x.m.id) === id) || dsc.rec.find(x => String(x.m.id) === id);
+  return c && c.m;
+}
+function dscAdd(id, kind) {
+  const m = dscFind(id); if (!m) return;
+  const it = addAnimeFrom(m, kind);
+  if (it) { save(); render(); toast('Ajouté : ' + it.title); }
+}
+function dscNo(id) { state.skipped.push(String(id)); save(); render(); }
+
+function seasonView(now) {
+  const c = seasonCache() || { list: [], hasNext: true };
+  const q = season.q.trim().toLowerCase();
+  const list = c.list.filter(m => !q || (m.title.english || '').toLowerCase().includes(q) || (m.title.romaji || '').toLowerCase().includes(q));
+  let html = '';
+  if (season.error) html += `<p class="warn">AniList : ${esc(season.error)}. Vérifie ta connexion, puis change de saison ou de format pour réessayer.</p>`;
+  if (!list.length && !season.loading && !season.error) html += `<section class="empty"><h2>Rien à afficher</h2><p>${c.list.length ? 'Aucun titre ne correspond à ton filtre.' : 'Aucun animé trouvé pour cette saison.'}</p></section>`;
+  if (list.length) html += `<div class="grid">${list.map(m => scard(m, now)).join('')}</div>`;
+  if (season.loading) html += '<p class="note" style="padding:1rem 0">Chargement de la saison…</p>';
+  else if (c.hasNext && c.list.length) html += '<div class="more"><button class="btn" data-act="season-more">Voir plus</button></div>';
+  return html;
+}
+function addFromSeason(mid, status) {
+  const c = seasonCache(); const m = c && c.list.find(x => String(x.id) === String(mid));
+  if (!m || state.items.some(i => i.provider === 'anilist' && String(i.pid) === String(m.id))) return;
+  const it = newItem({ type: 'anime', provider: 'anilist', pid: String(m.id), title: m.title.english || m.title.romaji, cover: m.coverImage && m.coverImage.medium || null, status });
+  applyAnilist(it, m); it.checkedAt = Date.now();
+  state.items.push(it); save(); render();
+  toast('Ajouté : ' + it.title);
+}
+
+/* ---------- Stats ---------- */
+function weekStart(ts) {
+  const d = new Date(ts); d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return d.getTime();
+}
+function whenLabel(t, now) {
+  const k = new Date(t).toDateString();
+  const day = k === new Date(now).toDateString() ? 'Aujourd’hui' : k === new Date(now - DAY).toDateString() ? 'Hier' : cap(fmtShort.format(t));
+  return day + ' · ' + fmtHM.format(t);
+}
+function statsView(now) {
+  const log = state.log, year = new Date(now).getFullYear();
+  const ws0 = weekStart(now);
+  const m0 = new Date(now); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  const sum = f => log.filter(f).reduce((a, e) => a + e.n, 0);
+  const week = sum(e => e.t >= ws0), month = sum(e => e.t >= m0.getTime());
+  const hours = Math.round(log.filter(e => e.t >= m0.getTime()).reduce((a, e) => a + e.n * (MINUTES[e.ty] || 0), 0) / 60);
+  const doneYear = state.items.filter(i => i.doneAt && new Date(i.doneAt).getFullYear() === year).length;
+
+  const weeks = [];
+  for (let k = 9; k >= 0; k--) { const d = new Date(ws0); d.setDate(d.getDate() - 7 * k); weeks.push({ t: d.getTime(), anime: 0, serie: 0, scan: 0 }); }
+  log.forEach(e => { const w = weeks.find(w => w.t === weekStart(e.t)); if (w && w[e.ty] != null) w[e.ty] += e.n; });
+  const max = Math.max(1, ...weeks.map(w => w.anime + w.serie + w.scan));
+  const seg = (w, k) => w[k] ? `<span class="s ${k}" style="height:${Math.max(2, Math.round(w[k] / max * 120))}px"></span>` : '';
+  const bars = weeks.map(w => {
+    const tot = w.anime + w.serie + w.scan;
+    return `<div class="wk" title="Semaine du ${esc(fmtShort.format(w.t))} : ${tot}"><span class="tot">${tot || ''}</span><div class="stk">${seg(w, 'anime')}${seg(w, 'serie')}${seg(w, 'scan')}</div></div>`;
+  }).join('');
+  const labels = weeks.map(w => { const d = new Date(w.t); return `<span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span>`; }).join('');
+
+  const agg = new Map();
+  log.forEach(e => { const a = agg.get(e.id) || { ti: e.ti, ty: e.ty, n: 0 }; a.n += e.n; a.ti = e.ti; agg.set(e.id, a); });
+  const top = [...agg.values()].sort((a, b) => b.n - a.n).slice(0, 5);
+  const recent = log.slice(-12).reverse();
+
+  return `<div class="kpis">
+      <div class="kpi">${flap(week, 'md')}<span class="lbl">Vus cette semaine</span></div>
+      <div class="kpi">${flap(month, 'md')}<span class="lbl">Vus ce mois-ci</span></div>
+      <div class="kpi">${flap(hours, 'md')}<span class="lbl">Heures estimées ce mois-ci</span></div>
+      <div class="kpi">${flap(doneYear, 'md')}<span class="lbl">Titres terminés en ${year}</span></div>
+    </div>
+    ${log.length ? '' : '<p class="note" style="margin-top:.8rem">L’historique démarre dès que tu coches un épisode ou un chapitre avec « +1 vu » ou « Tout vu ». Ce que tu avais déjà vu avant n’est pas compté.</p>'}
+    <section class="panel">
+      <h2>10 dernières semaines</h2>
+      <div class="wk-chart" role="img" aria-label="Épisodes et chapitres vus par semaine">${bars}</div>
+      <div class="wk-labels" aria-hidden="true">${labels}</div>
+      <div class="legend"><span><i style="background:var(--anime)"></i>Animés</span></div>
+    </section>
+    <div class="two">
+      <section class="panel"><h2>Les plus suivis</h2>${top.length ? `<div class="hist">${top.map(a => `<div class="hrow" style="grid-template-columns:minmax(0,1fr) auto"><span class="nm"><span class="badge ${a.ty}">${TYPES[a.ty] || ''}</span>${esc(a.ti)}</span><span class="pl">${a.n}</span></div>`).join('')}</div>` : '<p class="note">Rien pour l’instant.</p>'}</section>
+      <section class="panel"><h2>Derniers vus</h2>${recent.length ? `<div class="hist">${recent.map(e => `<div class="hrow"><span class="when">${esc(whenLabel(e.t, now))}</span><span class="nm">${esc(e.ti)} · ${esc(e.lb || '')}</span><span class="pl">+${e.n}</span></div>`).join('')}</div>` : '<p class="note">Rien pour l’instant.</p>'}</section>
+    </div>
+    <p class="note" style="margin-top:.8rem">Temps estimé : ${MINUTES.anime} min par épisode.</p>`;
+}
+
+function syncSettings() {
+  $('#langs').value = state.langs;
+  $('#lnkAnime').value = state.links.anime || '';
+  $('#lnkSerie').value = state.links.serie || '';
+  $('#lnkScan').value = state.links.scan || '';
+  $('#ghTok').value = SYNC.token || '';
+  $('#ghStat').textContent = SYNC.token ? (SYNC.at ? 'Dernière synchro : ' + new Date(SYNC.at).toLocaleString('fr-FR') : 'Pas encore synchronisé') : 'Pas de synchro (liste enregistrée dans ce navigateur seulement)';
+}
+
+/* ---------- Import AniList / MyAnimeList ---------- */
+const AL_STATUS = { CURRENT: 'watching', REPEATING: 'watching', PLANNING: 'plan', COMPLETED: 'done', DROPPED: 'dropped', PAUSED: 'paused' };
+const MEDIA_FIELDS = 'id idMal title{romaji english} coverImage{medium} format status episodes chapters nextAiringEpisode{episode airingAt}';
+const imp = { busy: false };
+const impMsg = html => { $('#impOut').innerHTML = html; };
+const impOptions = () => ({ anime: $('#impAnime').checked, scan: $('#impScan').checked, closed: $('#impAll').checked });
+
+function mergeEntries(entries, type, includeClosed, fresh) {
+  const seen = new Set(); let added = 0, dup = 0, closed = 0;
+  entries.forEach(({ media: m, status, progress }) => {
+    if (!m || seen.has(m.id)) return;
+    seen.add(m.id);
+    if (!includeClosed && (status === 'done' || status === 'dropped')) { closed++; return; }
+    if (state.items.some(i => i.provider === 'anilist' && String(i.pid) === String(m.id))) { dup++; return; }
+    const it = newItem({
+      type, provider: 'anilist', pid: String(m.id), title: m.title.english || m.title.romaji, status, progress: +progress || 0,
+      cover: m.coverImage && m.coverImage.medium || null, names: [m.title.english, m.title.romaji].filter(Boolean)
+    });
+    applyAnilist(it, m); it.checkedAt = Date.now();
+    if (status === 'done') { const l = latestOf(it); if (l != null && it.progress < l) it.progress = l; }
+    state.items.push(it); fresh.push(it); added++;
+  });
+  return { added, dup, closed };
+}
+const addSum = (sum, r) => { sum.added += r.added; sum.dup += r.dup; sum.closed += r.closed; };
+
+async function afterImport(sum, fresh) {
+  save(); render();
+  const scans = fresh.filter(i => i.type === 'scan' && isLive(i) && i.latest == null);
+  let matched = 0, stopped = false;
+  for (let k = 0; k < scans.length; k++) {
+    impMsg(`<p class="note">${sum.added} titres ajoutés. Recherche des chapitres sur MangaDex (${k + 1}/${scans.length})…</p>`);
+    try {
+      const res = await searchMd(scans[k].title);
+      const mine = (scans[k].names || [scans[k].title]).map(slug);
+      const hit = res.find(r => (r.names || []).some(n => n && mine.includes(slug(n))));
+      if (hit) { scans[k].provider = 'mangadex'; scans[k].pid = hit.pid; scans[k].cover = scans[k].cover || hit.cover; matched++; }
+    } catch (e) { stopped = true; break; }
+    await sleep(250);
+  }
+  if (matched) { impMsg('<p class="note">Lecture des derniers chapitres…</p>'); await refreshItems(scans.filter(i => i.provider === 'mangadex')); }
+  save(); render();
+  const unknown = scans.length - matched;
+  impMsg(`<p><b>${sum.added}</b> titre${sum.added > 1 ? 's' : ''} ajouté${sum.added > 1 ? 's' : ''}.</p>`
+    + (sum.dup ? `<p class="note">${sum.dup} déjà dans ta liste.</p>` : '')
+    + (sum.closed ? `<p class="note">${sum.closed} terminé${sum.closed > 1 ? 's' : ''} ou abandonné${sum.closed > 1 ? 's' : ''} ignoré${sum.closed > 1 ? 's' : ''} (coche « Aussi les terminés et abandonnés » pour les importer).</p>` : '')
+    + (sum.missing ? `<p class="note">${sum.missing} titre${sum.missing > 1 ? 's' : ''} de MyAnimeList introuvable${sum.missing > 1 ? 's' : ''} sur AniList.</p>` : '')
+    + (matched ? `<p class="note">${matched} scan${matched > 1 ? 's' : ''} relié${matched > 1 ? 's' : ''} à MangaDex pour suivre les chapitres.</p>` : '')
+    + (unknown > 0 ? `<p class="note">${unknown} scan${unknown > 1 ? 's' : ''} sans chapitre connu${stopped ? ' (MangaDex injoignable)' : ''} : renseigne le dernier sorti dans « Modifier », ou rajoute-les par la recherche.</p>` : ''));
+}
+
+async function importAnilistUser() {
+  if (imp.busy) return;
+  const user = $('#impUser').value.trim().replace(/^@/, ''), o = impOptions();
+  if (!user) { impMsg('<p class="warn">Entre ton pseudo AniList.</p>'); return; }
+  if (!o.anime) { impMsg('<p class="warn">Coche « Animés ».</p>'); return; }
+  imp.busy = true; impMsg('<p class="note">Récupération de ta liste…</p>');
+  const sum = { added: 0, dup: 0, closed: 0, missing: 0 }, fresh = [];
+  try {
+    for (const [on, t, type] of [[o.anime, 'ANIME', 'anime'], [o.scan, 'MANGA', 'scan']]) {
+      if (!on) continue;
+      const d = await anilist(`query($u:String,$t:MediaType){MediaListCollection(userName:$u,type:$t){lists{entries{status progress media{${MEDIA_FIELDS}}}}}}`, { u: user, t });
+      const entries = d.MediaListCollection.lists.flatMap(l => l.entries)
+        .map(e => ({ media: e.media, status: AL_STATUS[e.status] || 'plan', progress: e.progress || 0 }));
+      addSum(sum, mergeEntries(entries, type, o.closed, fresh));
+    }
+    await afterImport(sum, fresh);
+  } catch (e) {
+    impMsg(`<p class="warn">${esc(/not found|private/i.test(e.message) ? 'Utilisateur introuvable ou profil privé. Vérifie le pseudo et que ta liste est publique.' : e.message)}</p>`);
+  }
+  imp.busy = false;
+}
+
+const malStatus = s => {
+  const k = String(s).toLowerCase();
+  if (/watching|reading|^1$/.test(k)) return 'watching';
+  if (/completed|^2$/.test(k)) return 'done';
+  if (/hold|^3$/.test(k)) return 'paused';
+  if (/dropped|^4$/.test(k)) return 'dropped';
+  return 'plan';
+};
+async function readMalFile(file) {
+  const buf = await file.arrayBuffer();
+  if (/\.gz$/i.test(file.name) || new Uint8Array(buf)[0] === 0x1f) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('ton navigateur ne sait pas ouvrir les .gz : décompresse le fichier, puis importe le .xml');
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+  return new TextDecoder().decode(buf);
+}
+function parseMal(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  if (doc.querySelector('parsererror')) throw new Error('fichier XML illisible');
+  const txt = (n, tag) => { const e = n.getElementsByTagName(tag)[0]; return e ? e.textContent.trim() : ''; };
+  const out = { ANIME: [], MANGA: [] };
+  doc.querySelectorAll('myanimelist > anime').forEach(n => out.ANIME.push({ mal: +txt(n, 'series_animedb_id'), st: txt(n, 'my_status'), pg: +txt(n, 'my_watched_episodes') || 0 }));
+  doc.querySelectorAll('myanimelist > manga').forEach(n => out.MANGA.push({ mal: +txt(n, 'manga_mangadb_id'), st: txt(n, 'my_status'), pg: +txt(n, 'my_read_chapters') || 0 }));
+  return out;
+}
+async function malToAnilist(list, mediaType) {
+  const byMal = new Map(list.map(e => [e.mal, e])), ids = [...byMal.keys()].filter(Boolean), entries = [];
+  for (let k = 0; k < ids.length; k += 50) {
+    const d = await anilist(`query($ids:[Int],$t:MediaType){Page(perPage:50){media(idMal_in:$ids,type:$t){${MEDIA_FIELDS}}}}`, { ids: ids.slice(k, k + 50), t: mediaType });
+    d.Page.media.forEach(m => { const e = byMal.get(m.idMal); if (e) entries.push({ media: m, status: malStatus(e.st), progress: e.pg }); });
+    if (k + 50 < ids.length) await sleep(700);
+  }
+  return { entries, missing: ids.length - entries.length };
+}
+async function importMal(file) {
+  if (imp.busy) return;
+  const o = impOptions(); imp.busy = true; impMsg('<p class="note">Lecture du fichier…</p>');
+  const sum = { added: 0, dup: 0, closed: 0, missing: 0 }, fresh = [];
+  try {
+    const data = parseMal(await readMalFile(file));
+    if (!data.ANIME.length && !data.MANGA.length) throw new Error('aucune entrée trouvée : est-ce bien un export MyAnimeList ?');
+    for (const [on, t, type] of [[o.anime, 'ANIME', 'anime'], [o.scan, 'MANGA', 'scan']]) {
+      if (!on || !data[t].length) continue;
+      impMsg(`<p class="note">Recherche de tes ${data[t].length} titres sur AniList…</p>`);
+      const r = await malToAnilist(data[t], t);
+      sum.missing += r.missing;
+      addSum(sum, mergeEntries(r.entries, type, o.closed, fresh));
+    }
+    await afterImport(sum, fresh);
+  } catch (e) { impMsg(`<p class="warn">${esc(e.message)}</p>`); }
+  imp.busy = false;
+}
+
+/* ---------- Événements ---------- */
+document.addEventListener('click', e => {
+  const menu = $('#menu');
+  if (menu.open && !menu.contains(e.target)) menu.open = false;
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const id = b.closest('[data-id]') && b.closest('[data-id]').dataset.id;
+  switch (b.dataset.act) {
+    case 'tab': ui.tab = b.dataset.tab; render(); if (ui.tab === 'season') loadSeason(); if (ui.tab === 'swipe') loadSwipe(); if (ui.tab === 'discover') loadDiscovery(); if (ui.tab === 'soon' && disc.filter !== 'mine') loadDiscover(); break;
+    case 'disc-add': addFromDisc(b.dataset.k, b.dataset.st); break;
+    case 'disc-refresh': loadDiscover(true); break;
+    case 'add': $('#addDlg').showModal(); $('#sInp').focus(); renderResults(); break;
+    case 'close-add': $('#addDlg').close(); break;
+    case 'close-edit': $('#editDlg').close(); break;
+    case 'refresh':
+      if (!ui.refreshing) refreshAll();
+      if (ui.tab === 'soon' && disc.filter !== 'mine') loadDiscover(true);
+      break;
+    case 'plus': bump(id, 1); break;
+    case 'minus': bump(id, -1); break;
+    case 'seen': markSeen(id); break;
+    case 'edit': openEdit(id); break;
+    case 'delete':
+      if (editId && confirm('Supprimer « ' + (find(editId) || {}).title + ' » de ta liste ?')) {
+        state.items = state.items.filter(i => i.id !== editId);
+        $('#editDlg').close(); save(); render();
+      }
+      break;
+    case 'pick': pick = pick === +b.dataset.i ? -1 : +b.dataset.i; renderResults(); break;
+    case 'manual': addManual(); break;
+    case 'demo': loadDemo(); break;
+    case 'rmdemo': state.items = state.items.filter(i => !i.demo); save(); render(); break;
+    case 'import-list': $('#menu').open = false; impMsg(''); $('#impDlg').showModal(); break;
+    case 'close-imp': $('#impDlg').close(); break;
+    case 'settings': syncSettings(); $('#setDlg').showModal(); break;
+    case 'close-settings': $('#setDlg').close(); break;
+    case 'season-add': addFromSeason(b.dataset.mid, b.dataset.st); break;
+    case 'season-more': loadSeason(true); break;
+    case 'sw-yes': swAct('yes'); break;
+    case 'sw-no': swAct('no'); break;
+    case 'sw-plan': swAct('plan'); break;
+    case 'sw-undo': swUndo(); break;
+    case 'sw-more': loadSwipe(); break;
+    case 'sw-mode': if (sw.mode !== b.dataset.m) { sw.mode = b.dataset.m; sw.genre = ''; swReset(); render(); loadSwipe(); } break;
+    case 'dsc-add': dscAdd(b.dataset.id, b.dataset.k); break;
+    case 'dsc-no': dscNo(b.dataset.id); break;
+    case 'dsc-refresh': loadDiscovery(true); break;
+    case 'sync-now': { const tk = $('#ghTok').value.trim(); if (tk !== (SYNC.token || '')) { SYNC.token = tk; SYNC.gistId = ''; SYNC.last = 0; saveSync(); } syncNow(true); break; }
+    case 'export': exportJson(); break;
+    case 'copy-list': $('#menu').open = false; copyList(); break;
+    case 'export-mal': $('#menu').open = false; exportMal(); break;
+    case 'import': $('#file').click(); break;
+  }
+});
+document.querySelectorAll('[data-seg]').forEach(b => b.addEventListener('click', () => {
+  sType = b.dataset.seg;
+  document.querySelectorAll('[data-seg]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  results = []; pick = -1; sNotes = [];
+  if ($('#sInp').value.trim().length >= 2) runSearch(); else renderResults();
+}));
+$('#sForm').addEventListener('submit', e => { e.preventDefault(); runSearch(); });
+let debT; $('#sInp').addEventListener('input', () => { clearTimeout(debT); debT = setTimeout(runSearch, 600); });
+$('#sRes').addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target.closest('.addf'); if (!f) return;
+  addFrom(results[+f.dataset.i], f.elements.st.value, f.elements.pg.value);
+});
+$('#eForm').addEventListener('submit', saveEdit);
+$('#sortSel').addEventListener('change', e => { ui.sort = e.target.value; render(); });
+$('#qInp').addEventListener('input', e => { ui.q = e.target.value; render(); });
+$('#typeSel').addEventListener('change', e => { ui.fType = e.target.value; render(); });
+$('#stSel').addEventListener('change', e => { ui.fStatus = e.target.value; render(); });
+$('#file').addEventListener('change', e => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; });
+syncSettings();
+$('#setForm').addEventListener('submit', e => {
+  e.preventDefault();
+  state.langs = $('#langs').value.replace(/[^a-z,\-A-Z ]/g, '').trim() || 'fr,en';
+  state.links = { anime: $('#lnkAnime').value.trim(), serie: $('#lnkSerie').value.trim(), scan: $('#lnkScan').value.trim() };
+  const tk = $('#ghTok').value.trim();
+  if (tk !== (SYNC.token || '')) { SYNC.token = tk; SYNC.gistId = ''; SYNC.last = 0; saveSync(); if (tk) setTimeout(() => syncNow(true), 50); }
+  save(); $('#setDlg').close(); render();
+  toast('Réglages enregistrés.');
+});
+$('#seasonSel').innerHTML = seasonOptions().map(o => `<option value="${o.key}">${esc(o.label)}</option>`).join('');
+$('#seasonSel').value = season.key;
+$('#seasonSel').addEventListener('change', e => { season.key = e.target.value; loadSeason(); render(); });
+$('#fmtSel').addEventListener('change', e => { season.fmt = e.target.value; loadSeason(); render(); });
+$('#seasonQ').addEventListener('input', e => { season.q = e.target.value; render(); });
+document.querySelectorAll('[data-soon]').forEach(b => b.addEventListener('click', () => {
+  disc.filter = b.dataset.soon;
+  document.querySelectorAll('[data-soon]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  render();
+  if (disc.filter !== 'mine') loadDiscover();
+}));
+[['#soonAnime', 'sAnime'], ['#soonSerie', 'sSerie'], ['#soonPop', 'sPop']].forEach(([sel, k]) =>
+  $(sel).addEventListener('change', e => { ui[k] = e.target.checked; render(); }));
+$('#impForm').addEventListener('submit', e => { e.preventDefault(); importAnilistUser(); });
+$('#impMal').addEventListener('change', e => { if (e.target.files[0]) importMal(e.target.files[0]); e.target.value = ''; });
+
+/* ---------- Synchronisation GitHub Gist ---------- */
+let syncBusy = false, syncT = 0;
+async function gh(path, opt = {}) {
+  const r = await fetch('https://api.github.com' + path, Object.assign({}, opt, { headers: { Authorization: 'Bearer ' + SYNC.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' } }));
+  if (r.status === 401) throw new Error('jeton refusé (vérifie qu’il a le droit « gist »)');
+  if (!r.ok) throw new Error('GitHub a répondu ' + r.status);
+  return r.json();
+}
+const itemKey = i => i.provider && i.provider !== 'manual' ? i.provider + ':' + i.pid : i.id;
+function mergeStates(a, b) {
+  const m = new Map();
+  [...b.items, ...a.items].forEach(i => {
+    const k = itemKey(i), c = m.get(k);
+    if (!c || (i.touched || i.addedAt || 0) >= (c.touched || c.addedAt || 0)) m.set(k, i);
+  });
+  const newer = (a.savedAt || 0) >= (b.savedAt || 0) ? a : b;
+  const logs = new Map(); [...(b.log || []), ...(a.log || [])].forEach(l => logs.set(JSON.stringify(l), l));
+  return fix(Object.assign(blank(), newer, { items: [...m.values()], log: [...logs.values()],
+    skipped: [...new Set([...(a.skipped || []), ...(b.skipped || [])].map(String))], lastRefresh: Math.max(a.lastRefresh || 0, b.lastRefresh || 0) }));
+}
+function syncSoon() {
+  if (!SYNC.token || syncBusy) return;
+  clearTimeout(syncT); syncT = setTimeout(() => syncNow(false), 4000);
+}
+async function syncNow(manual) {
+  if (!SYNC.token || syncBusy) { if (manual && !SYNC.token) toast('Colle d’abord ton jeton GitHub'); return; }
+  syncBusy = true;
+  try {
+    const push = async () => {
+      const body = JSON.stringify({ description: SYNC_DESC, public: false, files: { [SYNC_FILE]: { content: JSON.stringify(state) } } });
+      if (!SYNC.gistId) { const g = await gh('/gists', { method: 'POST', body }); SYNC.gistId = g.id; }
+      else await gh('/gists/' + SYNC.gistId, { method: 'PATCH', body });
+    };
+    if (!SYNC.gistId) {
+      const list = await gh('/gists?per_page=100');
+      const g = list.find(x => x.description === SYNC_DESC);
+      if (g) SYNC.gistId = g.id;
+    }
+    if (!SYNC.gistId) { if (!state.savedAt) state.savedAt = Date.now(); await push(); }
+    else {
+      const g = await gh('/gists/' + SYNC.gistId), f = g.files && g.files[SYNC_FILE];
+      let remote = null;
+      if (f) { const txt = f.truncated ? await (await fetch(f.raw_url)).text() : f.content; remote = JSON.parse(txt); }
+      const lc = (state.savedAt || 0) > SYNC.last, rc = remote && (remote.savedAt || 0) > SYNC.last;
+      if (remote && rc && !lc) { state = fix(Object.assign(blank(), remote)); }
+      else if (remote && rc && lc) { state = mergeStates(state, remote); state.savedAt = Date.now(); await push(); }
+      else if (lc || !remote) { await push(); }
+      try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
+      render();
+    }
+    SYNC.last = state.savedAt || 0; SYNC.at = Date.now(); saveSync();
+    if (manual) toast('Synchronisé avec GitHub');
+  } catch (e) { if (manual) toast('Synchro impossible : ' + e.message); }
+  syncBusy = false;
+}
+
+/* ---------- Démarrage ---------- */
+render();
+renderResults();
+refreshStale();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if (SYNC.token) setTimeout(() => syncNow(false), 300);
+setInterval(() => {
+  render();
+  if (!ui.refreshing && Date.now() - state.lastRefresh > 15 * MIN) refreshStale();
+}, MIN);
+})();
+</script>
+</body>
+</html>
