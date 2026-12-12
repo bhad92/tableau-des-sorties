@@ -1,5 +1,5 @@
 // Cache de l'app pour l'ouvrir hors ligne. Les données (AniList, GitHub) ne sont jamais mises en cache.
-const CACHE = 'sorties-v2';
+const CACHE = 'sorties-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
