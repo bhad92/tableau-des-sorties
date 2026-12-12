@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b2a5b">
+<meta name="theme-color" content="#0e0e10">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -14,26 +14,17 @@
 <title>Tableau des sorties</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-/* Concept : un tableau des départs de gare. Chaque sortie non vue est un compteur à palettes, les types sont des pastilles de ligne. */
+/* Design « Affiches » : façon plateforme de streaming, grandes jaquettes, accent orange. Thème sombre. */
 :root{
-  --bg:#e9edf2; --surface:#ffffff; --ink:#0f1c2e; --muted:#586a82; --line:#cdd6e2;
-  --board:#0d2b57; --board-ink:#f2f6fb; --board-muted:#a9bbd6;
-  --flap:#081a35; --signal:#f6b400; --signal-ink:#2b2000; --seen:#0d2b57; --focus:#1a5fd0;
-  --anime:#c2255c; --serie:#0b7285; --scan:#c2410c; --badge-ink:#ffffff; --danger:#b42318;
-  --font-display:'Barlow Condensed','Arial Narrow','Helvetica Neue',Arial,sans-serif;
-  --font-body:'Barlow','Helvetica Neue',Arial,system-ui,sans-serif;
-  color-scheme:light;
-}
-@media (prefers-color-scheme:dark){
-  :root{
-    --bg:#0a1424; --surface:#112038; --ink:#e7eef8; --muted:#93a5bd; --line:#223650;
-    --board:#06142b; --board-ink:#f2f6fb; --board-muted:#8ea3c2;
-    --flap:#030b18; --seen:#7fa6e6; --focus:#f6b400;
-    --anime:#f06595; --serie:#3bc9db; --scan:#ffa94d; --badge-ink:#0a1424; --danger:#ff8a80;
-    color-scheme:dark;
-  }
+  --bg:#0e0e10; --surface:#1a1a1d; --ink:#f5f5f5; --muted:#a3a3ab; --line:#2b2b30;
+  --board:#0e0e10; --board-ink:#fff; --board-muted:#a3a3ab;
+  --flap:transparent; --signal:#ff7a1a; --signal-ink:#1a0d00; --seen:#ff7a1a; --focus:#ff7a1a;
+  --anime:#ff7a1a; --serie:#3bc9db; --scan:#ffa94d; --badge-ink:#1a0d00; --danger:#ff6b6b;
+  --font-display:'Poppins','Helvetica Neue',Arial,sans-serif;
+  --font-body:'Poppins','Helvetica Neue',Arial,system-ui,sans-serif;
+  color-scheme:dark;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -240,6 +231,36 @@ a.btn{text-decoration:none;display:inline-block}
   .soon .rl .acts{justify-content:flex-start}
 }
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
+
+/* Design « Affiches » : surcharges */
+body{font-size:15px}
+.board{background:linear-gradient(180deg,#2a1608 0%,#0e0e10 100%);border-bottom:0}
+h1{text-transform:none;font-weight:800;letter-spacing:-.01em;font-size:clamp(1.7rem,6vw,2.4rem)}
+.clock{text-transform:none;letter-spacing:0;font-size:.95rem}
+.stats{gap:.6rem}
+.stat{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:.55rem .85rem}
+.stat .lbl{text-transform:none;letter-spacing:0;font-family:var(--font-body);font-weight:500;font-size:.8rem}
+.flap .d{background:none;color:#ff7a1a;padding:0;font-weight:800}.flap .d::after{display:none}
+.tab{text-transform:none;letter-spacing:0;font-weight:600;font-size:.98rem;border:0;border-radius:99px;padding:.35rem .9rem}
+.tab[aria-selected=true]{background:#fff;color:#111}
+.card{grid-template-columns:96px minmax(0,1fr) auto;border:0;border-radius:16px;background:#1a1a1d;padding:.6rem}
+.cover{width:96px;height:138px;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.ttl{font-weight:700}
+.btn{border-radius:99px;background:#2a2a2f;border:0;color:#f5f5f5}
+.btn.primary{background:#ff7a1a;color:#1a0d00}
+.track{background:#2b2b30;border-radius:99px;height:5px}.track .rel{background:#55555c}.track .seen{background:#ff7a1a}
+.badge.anime{background:rgba(255,122,26,.15);color:#ff7a1a;border-radius:6px}
+.scard{border:0;border-radius:16px}
+.ok{color:#ff7a1a}
+@media (max-width:520px){.cover{width:84px;height:120px}.card{grid-template-columns:84px minmax(0,1fr) auto}}
+.fll,.ok,.day,.empty h2,.dlg h2,.kpi .lbl,.panel h2,.sec h2{text-transform:none;letter-spacing:0}
+.dlg h2,.empty h2{font-weight:800;font-size:1.45rem}
+.sec h2,.panel h2{font-weight:700;font-size:1.15rem}
+a{color:#ff9a4d}
+dialog{border-radius:18px;border-color:#2b2b30}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+input,select,textarea{border-radius:10px;background:#141417}
+.fo{border-radius:10px}
 </style>
 </head>
 <body>
