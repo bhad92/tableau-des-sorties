@@ -176,6 +176,28 @@ a.btn{text-decoration:none;display:inline-block}
 .dcard .why{font-style:italic}
 .swb{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center}
 .swb .btn{min-width:6.5rem}
+.card[data-mid] .cover,.card[data-mid] .ttl,.scard[data-mid] .cover,.scard[data-mid] .ttl{cursor:pointer}
+.ihead{display:grid;grid-template-columns:120px minmax(0,1fr);gap:1rem;align-items:start}
+.ihead.noimg{grid-template-columns:minmax(0,1fr)}
+.ihead h2{margin:0 0 .2rem}
+.ihead .meta{margin:.15rem 0}
+.icover{width:120px;border-radius:4px;display:block}
+.ih{font-size:1rem;margin:1.1rem 0 .35rem}
+.idesc{white-space:pre-line;line-height:1.5;margin:0}
+.itrailer{display:block;position:relative;border-radius:6px;overflow:hidden;color:#fff;text-decoration:none;background:#000;max-width:420px}
+.itrailer img{display:block;width:100%;opacity:.75}
+.itrailer span{position:absolute;left:.75rem;bottom:.6rem;font-weight:700;text-shadow:0 1px 3px #000}
+.itrailer:not(:has(img)) span{position:static;display:block;padding:.8rem}
+.ilinks{display:flex;flex-wrap:wrap;gap:.4rem}
+.frf{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}
+.frf label{flex:1 1 220px}
+.frstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem}
+.frstat>div{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.7rem}
+.frstat .big{display:block;font:700 1.8rem var(--font-display)}
+.frchips{display:flex;flex-wrap:wrap;gap:.35rem}
+.frchip{font:inherit;font-size:.85rem;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:.25rem .7rem;cursor:pointer}
+.frchip b{margin-left:.25rem}
+@media (max-width:520px){.ihead{grid-template-columns:84px minmax(0,1fr)}.icover{width:84px}}
 .scard{display:grid;grid-template-columns:64px minmax(0,1fr);gap:.2rem .85rem;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.7rem}
 .scard .acts{margin-top:.5rem}
 .more{display:flex;justify-content:center;padding:1rem 0}
@@ -237,6 +259,7 @@ a.btn{text-decoration:none;display:inline-block}
       <button class="tab" role="tab" data-act="tab" data-tab="lib" aria-selected="false">Bibliothèque<span class="n" id="cLib"></span></button>
       <button class="tab" role="tab" data-act="tab" data-tab="discover" aria-selected="false">Découvrir</button>
       <button class="tab" role="tab" data-act="tab" data-tab="swipe" aria-selected="false">Swipe</button>
+      <button class="tab" role="tab" data-act="tab" data-tab="friend" aria-selected="false">Ami</button>
       <button class="tab" role="tab" data-act="tab" data-tab="stats" aria-selected="false">Stats</button>
     </div>
     <div class="actions">
@@ -301,6 +324,12 @@ a.btn{text-decoration:none;display:inline-block}
   <div id="view" role="tabpanel"></div>
 </main>
 
+<dialog id="infoDlg" aria-label="Fiche du titre">
+  <div class="dlg">
+    <div id="infoBody"></div>
+    <div class="acts" style="justify-content:flex-end;margin-top:1rem"><button class="btn" data-act="close-info">Fermer</button></div>
+  </div>
+</dialog>
 <dialog id="addDlg">
   <div class="dlg">
     <h2>Ajouter un titre</h2>
@@ -711,7 +740,7 @@ function card(it, now) {
     if (bl > 0) fl = `${flap(bl, 'md')}<span class="fll">à voir</span>`;
     else if (latest != null) fl = '<span class="ok">À jour</span>';
   }
-  return `<article class="card" data-id="${esc(it.id)}">
+  return `<article class="card" data-id="${esc(it.id)}"${it.provider === 'anilist' && it.pid ? ` data-mid="${esc(it.pid)}"` : ''}>
     ${cover}
     <div class="main">
       <h3 class="ttl"><span class="badge ${it.type}">${TYPES[it.type]}</span>${esc(it.title)}${chip}${demo}</h3>
@@ -936,7 +965,7 @@ function render() {
   $('#rstat').textContent = has ? ((state.lastRefresh ? 'Sorties actualisées ' + rel(state.lastRefresh, now) : 'Sorties pas encore actualisées') + (errs ? ` · ${errs} titre${errs > 1 ? 's' : ''} sans données` : '')) : '';
   const demos = state.items.some(i => i.demo);
   $('#banner').innerHTML = demos ? `<div class="banner"><span>Ces titres sont des exemples. Ils ne sont pas connectés aux sites de sorties.</span><button class="btn sm" data-act="rmdemo">Retirer les exemples</button></div>` : '';
-  const html = ui.tab === 'season' ? seasonView(now) : ui.tab === 'swipe' ? swipeView() : ui.tab === 'discover' ? discoverView(now) : ui.tab === 'stats' ? statsView(now)
+  const html = ui.tab === 'season' ? seasonView(now) : ui.tab === 'swipe' ? swipeView() : ui.tab === 'discover' ? discoverView(now) : ui.tab === 'friend' ? friendView() : ui.tab === 'stats' ? statsView(now)
     : ui.tab === 'soon' ? soonView(now) : !has ? emptyState() : ui.tab === 'behind' ? behindView(now) : libView(now);
   if (html !== lastHtml) { $('#view').innerHTML = html; lastHtml = html; }
 }
@@ -1200,7 +1229,7 @@ function scard(m, now) {
   const info = [ALFMT[m.format] || m.format, m.episodes ? m.episodes + ' ép.' : null, m.averageScore ? m.averageScore + ' %' : null].filter(Boolean).map(esc).join(' · ');
   const acts = mine ? `<span class="chip" style="margin-left:0">Dans ta liste · ${STATUS[mine.status]}</span>`
     : `<button class="btn sm primary" data-act="season-add" data-mid="${m.id}" data-st="watching">Je regarde</button><button class="btn sm" data-act="season-add" data-mid="${m.id}" data-st="plan">À voir</button>`;
-  return `<article class="scard">
+  return `<article class="scard" data-mid="${m.id}">
     ${m.coverImage && m.coverImage.medium ? `<img class="cover" src="${esc(m.coverImage.medium)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="cover" aria-hidden="true">${esc(initials(title))}</div>`}
     <div class="main">
       <h3 class="ttl"><span class="badge anime">Animé</span>${esc(title)}</h3>
@@ -1358,7 +1387,7 @@ function swipeView() {
   let card = '';
   if (cur) {
     card = swCard(cur) + `
-    <div class="swb"><button class="btn" data-act="sw-no">✘ Pas vu</button><button class="btn" data-act="sw-plan">À voir</button><button class="btn primary" data-act="sw-yes">✔ Déjà vu</button></div>
+    <div class="swb"><button class="btn" data-act="sw-no">✘ Pas vu</button><button class="btn" data-act="sw-plan">À voir</button>${sw.mode === 'anime' ? `<button class="btn" data-act="info" data-mid="${cur.id}">Détails</button>` : ''}<button class="btn primary" data-act="sw-yes">✔ Déjà vu</button></div>
     <p class="note">Glisse la carte à droite (vu) ou à gauche (pas vu) · flèches du clavier · ↑ = à voir · Z = annuler</p>`;
   } else if (sw.loading) card = `<p class="note">${sw.wait ? 'AniList demande de patienter, nouvel essai dans 30 s…' : `Chargement des ${sw.mode === 'anime' ? 'animés' : 'séries'}…`}</p>`;
   else if (sw.error) card = `<p class="warn">${esc(sw.error)}</p><button class="btn" data-act="sw-more">Réessayer</button>`;
@@ -1466,7 +1495,7 @@ function dscCard(c, why, extra) {
   const m = c.m, img = m.coverImage && (m.coverImage.medium || m.coverImage.large);
   const gen = (m.genres || []).slice(0, 3).map(g => GENRE_FR[g] || g).join(', ');
   const info = [ALFMT[m.format] || m.format, mYear(m), m.episodes ? m.episodes + ' ép.' : '', m.averageScore ? m.averageScore + ' %' : ''].filter(Boolean).join(' · ');
-  return `<article class="scard dcard">
+  return `<article class="scard dcard" data-mid="${m.id}">
     ${img ? `<img class="cover" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="cover" aria-hidden="true">${esc(initials(mTitle(m)))}</div>`}
     <div class="main">
       <h3 class="ttl"><span class="badge anime">Animé</span>${esc(mTitle(m))}${extra || ''}</h3>
@@ -1509,6 +1538,149 @@ function dscAdd(id, kind) {
   if (it) { save(); render(); toast('Ajouté : ' + it.title); }
 }
 function dscNo(id) { state.skipped.push(String(id)); save(); render(); }
+
+/* ---------- Fiche détaillée ---------- */
+const infoCache = new Map();
+let infoId = null;
+const INFO_Q = 'query($id:Int){Media(id:$id,type:ANIME){id idMal title{romaji english native} coverImage{large medium} format status episodes duration season seasonYear startDate{year month day} averageScore popularity genres description(asHtml:false) studios(isMain:true){nodes{name}} trailer{id site thumbnail} externalLinks{site url type} nextAiringEpisode{episode airingAt}}}';
+const SEASON_FR = { WINTER: 'Hiver', SPRING: 'Printemps', SUMMER: 'Été', FALL: 'Automne' };
+function cleanDesc(t) {
+  if (!t) return '';
+  const tx = document.createElement('textarea');
+  tx.innerHTML = t.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+  return tx.value.replace(/\n{3,}/g, '\n\n').trim();
+}
+function trailerUrl(tr) {
+  if (!tr || !tr.id) return null;
+  if (tr.site === 'youtube') return 'https://www.youtube.com/watch?v=' + encodeURIComponent(tr.id);
+  if (tr.site === 'dailymotion') return 'https://www.dailymotion.com/video/' + encodeURIComponent(tr.id);
+  return null;
+}
+async function openInfo(mid) {
+  mid = String(mid); if (!/^\d+$/.test(mid)) return;
+  infoId = mid;
+  const dlg = $('#infoDlg');
+  if (!dlg.open) dlg.showModal();
+  renderInfo();
+  if (infoCache.has(mid)) return;
+  try {
+    const d = await anilist(INFO_Q, { id: Number(mid) });
+    infoCache.set(mid, d.Media);
+  } catch (e) { infoCache.set(mid, { error: e.message }); }
+  if (infoId === mid) renderInfo();
+}
+function renderInfo() {
+  const box = $('#infoBody'), m = infoCache.get(infoId);
+  if (!m) { box.innerHTML = '<p class="note">Chargement de la fiche…</p>'; return; }
+  if (m.error) { box.innerHTML = `<p class="warn">Fiche indisponible : ${esc(m.error)}</p>`; return; }
+  const now = Date.now();
+  const t = mTitle(m), mine = state.items.find(i => i.provider === 'anilist' && String(i.pid) === String(m.id));
+  const img = m.coverImage && (m.coverImage.large || m.coverImage.medium);
+  const when = m.season && m.seasonYear ? `${SEASON_FR[m.season]} ${m.seasonYear}` : mYear(m);
+  const facts = [ALFMT[m.format] || m.format, when, m.episodes ? m.episodes + ' ép.' + (m.duration ? ' × ' + m.duration + ' min' : '') : '', ALF[m.status] || '', m.averageScore ? m.averageScore + ' %' : ''].filter(Boolean);
+  const studio = m.studios && m.studios.nodes.length ? m.studios.nodes.map(s => s.name).join(', ') : '';
+  const desc = cleanDesc(m.description);
+  const tr = trailerUrl(m.trailer);
+  const streams = (m.externalLinks || []).filter(l => l.type === 'STREAMING' && /^https?:/.test(l.url));
+  const seen = new Set(), sl = streams.filter(l => !seen.has(l.site) && seen.add(l.site));
+  const jw = 'https://www.justwatch.com/fr/recherche?q=' + encodeURIComponent(m.title.english || m.title.romaji);
+  const tl = desc ? 'https://translate.google.com/?sl=en&tl=fr&op=translate&text=' + encodeURIComponent(desc.slice(0, 1800)) : '';
+  const next = m.nextAiringEpisode ? `<p class="meta">Prochain : <b>Ép. ${m.nextAiringEpisode.episode}</b> · ${rel(m.nextAiringEpisode.airingAt * 1000, now)}</p>` : '';
+  const acts = mine ? `<span class="chip" style="margin-left:0">Dans ta liste · ${STATUS[mine.status]}</span>`
+    : `<button class="btn sm primary" data-act="info-add" data-k="watch">Je regarde</button><button class="btn sm" data-act="info-add" data-k="plan">À voir</button><button class="btn sm" data-act="info-add" data-k="yes">Déjà vu</button>`;
+  box.innerHTML = `
+    <div class="ihead${img ? '' : ' noimg'}">
+      ${img ? `<img class="icover" src="${esc(img)}" alt="" referrerpolicy="no-referrer">` : ''}
+      <div>
+        <h2>${esc(t)}</h2>
+        ${m.title.native ? `<p class="meta">${esc(m.title.native)}</p>` : ''}
+        <p class="meta">${esc(facts.join(' · '))}</p>
+        ${studio ? `<p class="meta">Studio : <b>${esc(studio)}</b></p>` : ''}
+        ${m.genres && m.genres.length ? `<p class="meta">${esc(m.genres.map(g => GENRE_FR[g] || g).join(', '))}</p>` : ''}
+        ${next}
+        <div class="acts">${acts}</div>
+      </div>
+    </div>
+    ${desc ? `<h3 class="ih">Résumé <span class="note">(en anglais${tl ? ` · <a href="${esc(tl)}" target="_blank" rel="noopener">traduire</a>` : ''})</span></h3><p class="idesc">${esc(desc)}</p>` : ''}
+    ${tr ? `<h3 class="ih">Bande-annonce</h3><a class="itrailer" href="${esc(tr)}" target="_blank" rel="noopener">${m.trailer.thumbnail ? `<img src="${esc(m.trailer.thumbnail)}" alt="" referrerpolicy="no-referrer">` : ''}<span>▶ Voir la bande-annonce</span></a>` : ''}
+    <h3 class="ih">Où regarder</h3>
+    <div class="ilinks">${sl.map(l => `<a class="btn sm" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.site)}</a>`).join('')}<a class="btn sm primary" href="${esc(jw)}" target="_blank" rel="noopener">Plateformes en France (JustWatch)</a></div>
+    <p class="note">${sl.length ? 'Les plateformes listées viennent d’AniList : elles ne sont pas forcément disponibles en France. JustWatch indique ce qui l’est.' : 'JustWatch indique où le regarder en France.'}</p>
+    <p class="note"><a href="https://anilist.co/anime/${m.id}" target="_blank" rel="noopener">AniList</a>${m.idMal ? ` · <a href="https://myanimelist.net/anime/${m.idMal}" target="_blank" rel="noopener">MyAnimeList</a>` : ''}</p>`;
+}
+function infoAdd(kind) {
+  const m = infoCache.get(infoId); if (!m || m.error) return;
+  const it = addAnimeFrom(m, kind);
+  if (it) { save(); render(); renderInfo(); toast('Ajouté : ' + it.title); }
+}
+
+/* ---------- Comparer avec un ami ---------- */
+const fr = { name: '', loading: false, error: null, entries: null };
+const FR_Q = 'query($u:String){MediaListCollection(userName:$u,type:ANIME){user{name} lists{entries{status progress score(format:POINT_10) media{id idMal title{romaji english} coverImage{medium large} format status episodes seasonYear startDate{year} averageScore popularity genres nextAiringEpisode{episode airingAt}}}}}}';
+async function loadFriend(name) {
+  name = (name || '').trim(); if (!name || fr.loading) return;
+  fr.loading = true; fr.error = null; fr.name = name; render();
+  try {
+    const d = await anilist(FR_Q, { u: name });
+    const c = d.MediaListCollection, seen = new Set();
+    fr.entries = c.lists.flatMap(l => l.entries).filter(e => e.media && !seen.has(e.media.id) && seen.add(e.media.id));
+    fr.name = (c.user && c.user.name) || name;
+    state.friend = fr.name; save();
+  } catch (e) {
+    fr.entries = null;
+    fr.error = /not found|404/i.test(e.message) ? `Pseudo « ${name} » introuvable sur AniList, ou liste privée.` : e.message;
+  }
+  fr.loading = false; render();
+}
+function friendView() {
+  const head = `<section class="sec"><form id="frForm" class="frf">
+    <label>Pseudo AniList de ton ami<input id="frName" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(fr.name || state.friend || '')}" placeholder="ex. Pseudo"></label>
+    <button class="btn primary" type="submit"${fr.loading ? ' disabled' : ''}>${fr.loading ? 'Chargement…' : 'Comparer'}</button>
+  </form><p class="note">Sa liste doit être publique sur AniList. Rien n’est envoyé ni enregistré chez lui.</p>
+  ${fr.error ? `<p class="warn">${esc(fr.error)}</p>` : ''}</section>`;
+  if (!fr.entries) return head;
+  const mine = new Map(state.items.filter(i => i.provider === 'anilist').map(i => [String(i.pid), i]));
+  const hisSeen = fr.entries.filter(e => ['COMPLETED', 'CURRENT', 'REPEATING'].includes(e.status));
+  const mySeen = new Set(state.items.filter(i => i.provider === 'anilist' && (i.status === 'done' || i.status === 'watching' || (i.progress || 0) > 0)).map(i => String(i.pid)));
+  const hisSet = new Set(hisSeen.map(e => String(e.media.id)));
+  const common = hisSeen.filter(e => mySeen.has(String(e.media.id)));
+  const union = new Set([...mySeen, ...hisSet]).size || 1;
+  const pct = Math.round(common.length / union * 100);
+  const key = e => (e.score ? e.score * 100 : 0) + (e.media.averageScore || 0);
+  const loved = hisSeen.filter(e => !mySeen.has(String(e.media.id)) && !(e.score && e.score < 7) && !state.skipped.map(String).includes(String(e.media.id)))
+    .sort((a, b) => key(b) - key(a)).slice(0, 30);
+  const mineOnly = [...mySeen].filter(id => !hisSet.has(id)).map(id => mine.get(id)).filter(Boolean);
+  const note = e => e.score ? `<b>${e.score}/10</b> pour ${esc(fr.name)}` : `${esc(fr.name)} l’a ${e.status === 'CURRENT' ? 'en cours' : 'vu'} (pas de note)`;
+  const lovedCard = e => {
+    const m = e.media, img = m.coverImage && (m.coverImage.medium || m.coverImage.large), my = mine.get(String(m.id));
+    const info = [ALFMT[m.format] || m.format, mYear(m), m.episodes ? m.episodes + ' ép.' : '', m.averageScore ? m.averageScore + ' %' : ''].filter(Boolean).join(' · ');
+    return `<article class="scard" data-mid="${m.id}">
+      ${img ? `<img class="cover" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="cover" aria-hidden="true">${esc(initials(mTitle(m)))}</div>`}
+      <div class="main">
+        <h3 class="ttl"><span class="badge anime">Animé</span>${esc(mTitle(m))}</h3>
+        <div class="meta">${esc(info)}</div>
+        <div class="meta why">${note(e)}</div>
+        <div class="acts">${my ? `<span class="chip" style="margin-left:0">Dans ta liste · ${STATUS[my.status]}</span>` : `<button class="btn sm primary" data-act="fr-add" data-mid="${m.id}" data-k="plan">À voir</button><button class="btn sm" data-act="fr-add" data-mid="${m.id}" data-k="yes">Déjà vu</button><button class="btn sm" data-act="dsc-no" data-id="${m.id}">Pas intéressé</button>`}</div>
+      </div></article>`;
+  };
+  const chips = arr => `<div class="frchips">${arr.join('')}</div>`;
+  const sec = (cls, title, n, note, body) => `<section class="sec ${cls}"><h2>${title} <span class="n">${n}</span></h2>${note ? `<p class="note">${note}</p>` : ''}${body}</section>`;
+  return head + `
+    <section class="sec"><div class="frstat">
+      <div><span class="big">${pct} %</span><span class="note">d’affinité</span></div>
+      <div><span class="big">${common.length}</span><span class="note">vus tous les deux</span></div>
+      <div><span class="big">${hisSeen.length}</span><span class="note">vus par ${esc(fr.name)}</span></div>
+      <div><span class="big">${mySeen.size}</span><span class="note">vus par toi</span></div>
+    </div></section>
+    ${sec('new', `Ce que ${esc(fr.name)} a aimé et que tu n’as pas vu`, loved.length, 'Ses titres les mieux notés d’abord. Touche un titre pour voir sa fiche.', loved.length ? `<div class="grid">${loved.map(lovedCard).join('')}</div>` : '<p class="note">Rien de nouveau : tu as déjà vu tout ce qu’il a aimé.</p>')}
+    ${sec('watch', 'Vus tous les deux', common.length, '', common.length ? chips(common.sort((a, b) => (b.score || 0) - (a.score || 0)).map(e => `<button class="frchip" data-act="info" data-mid="${e.media.id}">${esc(mTitle(e.media))}${e.score ? ` <b>${e.score}</b>` : ''}</button>`)) : '<p class="note">Aucun titre en commun.</p>')}
+    ${mineOnly.length ? sec('plan', `Vus par toi, pas par ${esc(fr.name)}`, mineOnly.length, 'De quoi lui faire des recommandations.', chips(mineOnly.map(i => `<button class="frchip" data-act="info" data-mid="${esc(i.pid)}">${esc(i.title)}</button>`))) : ''}`;
+}
+function frAdd(mid, kind) {
+  const e = fr.entries && fr.entries.find(x => String(x.media.id) === String(mid)); if (!e) return;
+  const it = addAnimeFrom(e.media, kind);
+  if (it) { save(); render(); toast('Ajouté : ' + it.title); }
+}
 
 function seasonView(now) {
   const c = seasonCache() || { list: [], hasNext: true };
@@ -1723,14 +1895,23 @@ async function importMal(file) {
 }
 
 /* ---------- Événements ---------- */
+document.addEventListener('submit', e => {
+  if (e.target.id === 'frForm') { e.preventDefault(); loadFriend($('#frName').value); }
+});
 document.addEventListener('click', e => {
   const menu = $('#menu');
   if (menu.open && !menu.contains(e.target)) menu.open = false;
+  const cv = e.target.closest('.cover, .ttl'), holder = cv && cv.closest('[data-mid]');
+  if (holder && holder.dataset.mid && !e.target.closest('button, a, .swc')) { openInfo(holder.dataset.mid); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const id = b.closest('[data-id]') && b.closest('[data-id]').dataset.id;
   switch (b.dataset.act) {
-    case 'tab': ui.tab = b.dataset.tab; render(); if (ui.tab === 'season') loadSeason(); if (ui.tab === 'swipe') loadSwipe(); if (ui.tab === 'discover') loadDiscovery(); if (ui.tab === 'soon' && disc.filter !== 'mine') loadDiscover(); break;
+    case 'tab': ui.tab = b.dataset.tab; render(); if (ui.tab === 'season') loadSeason(); if (ui.tab === 'swipe') loadSwipe(); if (ui.tab === 'discover') loadDiscovery(); if (ui.tab === 'friend' && state.friend && !fr.entries && !fr.error && !fr.loading) loadFriend(state.friend); if (ui.tab === 'soon' && disc.filter !== 'mine') loadDiscover(); break;
     case 'disc-add': addFromDisc(b.dataset.k, b.dataset.st); break;
+    case 'info': openInfo(b.dataset.mid); break;
+    case 'info-add': infoAdd(b.dataset.k); break;
+    case 'close-info': $('#infoDlg').close(); break;
+    case 'fr-add': frAdd(b.dataset.mid, b.dataset.k); break;
     case 'disc-refresh': loadDiscover(true); break;
     case 'add': $('#addDlg').showModal(); $('#sInp').focus(); renderResults(); break;
     case 'close-add': $('#addDlg').close(); break;
